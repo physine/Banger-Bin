@@ -20,6 +20,7 @@ PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 ├── local/       # folder scanning, metadata reading, import worker
 ├── playback/    # queue, player service, controller, UI state
 ├── stream/      # search, audio stream resolution, download worker
+├── sync/        # GitHub playlist sync: format, three-way merge, engine, GitHub client
 └── ui/          # Compose theme, screens, components, view model
 ```
 
@@ -98,6 +99,30 @@ Both are WorkManager foreground workers so they survive leaving the screen:
 All files stay inside the app-private `music` and `artwork` directories, and delete operations
 validate canonical paths.
 
+## GitHub sync
+
+Playlists and favourites of streamed songs can be synced through a repository of the user's own
+(default `pipemusic-sync`, created private when missing). Everything lives in `music/sync`:
+
+- `SyncCodec` reads and writes `pipemusic/library.json` (`format: pipemusic.library`,
+  `version: 1`). A newer version or an unreadable file aborts the sync instead of being
+  overwritten.
+- `SyncMerger` is a pure three-way merge of the merge base (library after the last successful
+  sync, kept in `files/sync/base.json`), the device library and the remote library: additions on
+  either side are kept, removals on either side are applied, a change beats a deletion, and
+  without a base nothing is deleted. Playlists created separately under the same name are paired.
+- `LibrarySyncEngine` reads the remote file, merges, uploads with the file's blob sha as an
+  optimistic lock (a `409` restarts the run with fresh data) and only then changes the device.
+- `RoomSyncLocalStore` maps local playlist rows to sync uids (`files/sync/links.json`) and keeps
+  local-file songs at their positions. `GitHubClient` uses the contents API (blob API for files
+  over 1 MB). `SecureTokenStore` keeps the token AES-GCM encrypted with an Android Keystore key.
+- `GitHubSyncManager` syncs on start, five seconds after playlist or favourite changes, when the
+  app returns after ten minutes, and retries network failures with WorkManager.
+
+Sync state and the token are excluded from Android backups. Unit tests cover the codec, merge,
+engine and client (MockWebServer); `GitHubLiveSyncTest` runs against the real API when
+`PIPEMUSIC_GITHUB_TEST_TOKEN` is set.
+
 ## UI layer
 
 A single `MusicMainActivity` hosts the Compose tree. Navigation uses a sealed route with a back
@@ -118,6 +143,6 @@ Colour schemes are cached per seed and mode.
 
 ## Logging and privacy
 
-Logs use the tags `MusicPlayer`, `MusicSearch`, `MusicImport` and `MusicDownload`. They record
-service IDs, track IDs and error types only. Cookies, signed stream URLs and user file paths are
-never logged.
+Logs use the tags `MusicPlayer`, `MusicSearch`, `MusicImport`, `MusicDownload` and `MusicSync`.
+They record service IDs, track IDs and error types only. Cookies, tokens, signed stream URLs and
+user file paths are never logged.

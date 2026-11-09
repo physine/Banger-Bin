@@ -63,6 +63,27 @@ downloads sheet. When a service exposes a direct audio stream, the original cont
 are kept; otherwise the audio track is extracted with FFmpeg. Files are stored in the app-private
 `files/music` directory and artwork in `files/artwork`.
 
+## First launch
+
+A short guide introduces the app and lets you pick the language, a theme and, optionally, GitHub
+sync. Every step can be skipped; the guide can be shown again from Me → About → Welcome guide.
+
+## GitHub sync
+
+Me → Cloud sync → GitHub sync keeps playlists and favourites in a GitHub repository of your own:
+
+1. Create a personal access token: a classic token with the `repo` scope, or a fine-grained token
+   with read/write access to Contents (and Administration if the app should create the
+   repository). The “Create a token on GitHub” button opens a prefilled page.
+2. Enter the repository: a name (`pipemusic-sync` by default, created as a **private**
+   repository if it does not exist) or `owner/name` of an existing repository.
+
+The library is stored as readable JSON in `pipemusic/library.json`. Syncs run on start, shortly
+after playlist changes and when you come back to the app, or with “Sync now”. Changes from
+several devices are merged; songs added anywhere are kept and songs removed anywhere are removed.
+Only online songs are synced: downloads and imported files stay on the device. The token is
+stored encrypted on the device and only sent to GitHub; “Disconnect” removes it.
+
 ## Storage and backup
 
 Imported and downloaded files live in app-private storage. They are excluded from Android cloud

@@ -78,6 +78,7 @@ import org.schabi.newpipe.music.ui.theme.ThemeSettingsScreen
 import org.schabi.newpipe.music.ui.viewmodel.DownloadFeedback
 import org.schabi.newpipe.music.ui.viewmodel.MusicViewModel
 import org.schabi.newpipe.music.ui.viewmodel.UpdateCheckResult
+import org.schabi.newpipe.music.ui.screens.GitHubSyncScreen
 
 @Composable
 fun MusicApp(
@@ -127,6 +128,8 @@ fun MusicApp(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showDownloadsSheet by remember { mutableStateOf(false) }
+    var showSyncScreen by rememberSaveable { mutableStateOf(false) }
+    val syncState by MusicGraph.sync.state.collectAsStateWithLifecycle()
     var pendingLoginService by remember { mutableStateOf<MusicAccountService?>(null) }
     var addToPlaylistIds by remember { mutableStateOf<List<Long>?>(null) }
     var addSongsPlaylistId by remember { mutableStateOf<Long?>(null) }
@@ -282,6 +285,9 @@ fun MusicApp(
     }
     BackHandler(enabled = showDownloadsSheet) {
         showDownloadsSheet = false
+    }
+    BackHandler(enabled = showSyncScreen) {
+        showSyncScreen = false
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -526,7 +532,10 @@ fun MusicApp(
                                         )
                                     }
                                     saved
-                                }
+                                },
+                                syncState = syncState,
+                                onOpenSync = { showSyncScreen = true },
+                                onShowGuide = { MusicGraph.preferences.setOnboardingDone(false) }
                             )
                         }
                     }
@@ -560,6 +569,10 @@ fun MusicApp(
                     }
                 }
             }
+        }
+
+        if (showSyncScreen) {
+            GitHubSyncScreen(onDismiss = { showSyncScreen = false })
         }
 
         if (showThemeSheet) {

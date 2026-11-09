@@ -2,4 +2,7 @@
 <full-backup-content>
     <exclude domain="file" path="music" />
     <exclude domain="file" path="artwork" />
+    <exclude domain="file" path="sync" />
+    <exclude domain="sharedpref" path="pipemusic_sync.xml" />
+    <exclude domain="sharedpref" path="pipemusic_sync_secret.xml" />
 </full-backup-content>

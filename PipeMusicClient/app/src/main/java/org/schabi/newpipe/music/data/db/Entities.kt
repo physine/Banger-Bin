@@ -104,6 +104,14 @@ data class PlaylistWithCount(
     val coverUrl: String?
 )
 
+/** One playlist membership row (or an empty playlist) as watched by the sync scheduler. */
+data class PlaylistSyncRow(
+    val playlistId: Long,
+    val name: String,
+    val trackId: Long?,
+    val position: Int?
+)
+
 data class LibraryStats(
     val trackCount: Int,
     val totalDurationMs: Long,

@@ -298,6 +298,10 @@ dependencies {
 
 /** Instrumented integration tests **/
     testImplementation 'junit:junit:4.13.2'
+    // Real org.json for JVM tests (android.jar only ships stubs); used by the sync codec tests.
+    testImplementation 'org.json:json:20250517'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+    testImplementation 'com.squareup.okhttp3:mockwebserver3:5.4.0'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
     androidTestImplementation 'junit:junit:4.13.2'

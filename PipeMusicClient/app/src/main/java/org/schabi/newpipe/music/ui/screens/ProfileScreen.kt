@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
@@ -66,6 +68,7 @@ import org.schabi.newpipe.music.data.MusicLocale
 import org.schabi.newpipe.music.data.ThemeConfig
 import org.schabi.newpipe.music.data.ThemePresets
 import org.schabi.newpipe.music.data.db.LibraryStats
+import org.schabi.newpipe.music.sync.GitHubSyncState
 import org.schabi.newpipe.music.ui.components.GlassCard
 import org.schabi.newpipe.music.ui.formatBytes
 import org.schabi.newpipe.music.ui.formatTotalDuration
@@ -95,7 +98,10 @@ fun ProfileScreen(
     onLanguageChange: (String) -> Unit,
     onLogin: (MusicAccountService) -> Unit,
     onLogout: (MusicAccountService) -> Unit,
-    onSaveManualCookie: (MusicAccountService, String, String?) -> Boolean
+    onSaveManualCookie: (MusicAccountService, String, String?) -> Boolean,
+    syncState: GitHubSyncState,
+    onOpenSync: () -> Unit,
+    onShowGuide: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -346,6 +352,25 @@ fun ProfileScreen(
 
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.pm_sync_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.CloudSync,
+                    title = stringResource(R.string.pm_sync_github),
+                    subtitle = syncState.config?.let { config ->
+                        config.fullName + " · " + syncStatusText(syncState)
+                    } ?: stringResource(R.string.pm_sync_row_sub),
+                    onClick = onOpenSync
+                )
+            }
+        }
+
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(R.string.pm_section_account),
@@ -444,6 +469,12 @@ fun ProfileScreen(
                             onCheckedChange = onAutoUpdateChange
                         )
                     }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Explore,
+                    title = stringResource(R.string.pm_onboarding_guide),
+                    subtitle = stringResource(R.string.pm_onboarding_guide_sub),
+                    onClick = onShowGuide
                 )
                 SettingsRow(
                     icon = Icons.Rounded.MusicNote,

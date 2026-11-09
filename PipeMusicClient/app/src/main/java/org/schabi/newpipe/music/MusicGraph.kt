@@ -6,6 +6,7 @@ import org.schabi.newpipe.music.data.MusicPreferences
 import org.schabi.newpipe.music.data.MusicRepository
 import org.schabi.newpipe.music.data.db.MusicDatabase
 import org.schabi.newpipe.music.stream.MusicSearchRepository
+import org.schabi.newpipe.music.sync.GitHubSyncManager
 
 /**
  * Small manual dependency container. The app deliberately avoids a DI framework so that the
@@ -26,6 +27,8 @@ object MusicGraph {
         private set
     lateinit var accounts: MusicAccountManager
         private set
+    lateinit var sync: GitHubSyncManager
+        private set
 
     fun init(context: Context) {
         if (initialized) {
@@ -41,6 +44,7 @@ object MusicGraph {
             preferences = MusicPreferences(appContext)
             search = MusicSearchRepository(appContext)
             accounts = MusicAccountManager(appContext)
+            sync = GitHubSyncManager(appContext, database, repository)
             initialized = true
         }
     }

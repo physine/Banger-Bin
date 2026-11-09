@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.schabi.newpipe.music.MusicGraph
 import org.schabi.newpipe.music.data.MusicLocale
+import org.schabi.newpipe.music.ui.screens.OnboardingScreen
 import org.schabi.newpipe.music.ui.theme.PipeMusicTheme
 
 class MusicMainActivity : ComponentActivity() {
@@ -33,23 +34,40 @@ class MusicMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         MusicGraph.init(this)
+        MusicGraph.sync.start()
         openUrl.value = intent?.getStringExtra(EXTRA_OPEN_URL)
         openQuery.value = intent?.getStringExtra(EXTRA_SEARCH_QUERY)
-        requestNotificationPermission()
+        if (MusicGraph.preferences.onboardingDone.value) {
+            requestNotificationPermission()
+        }
 
         setContent {
             val config by MusicGraph.preferences.theme.collectAsStateWithLifecycle()
+            val onboardingDone by MusicGraph.preferences.onboardingDone.collectAsStateWithLifecycle()
+            val language by MusicGraph.preferences.language.collectAsStateWithLifecycle()
+            val changeLanguage: (String) -> Unit = { tag ->
+                MusicGraph.preferences.setLanguage(tag)
+                recreate()
+            }
             PipeMusicTheme(config) {
-                MusicApp(
-                    openUrl = openUrl,
-                    onConsumedUrl = { openUrl.value = null },
-                    openQuery = openQuery,
-                    onConsumedQuery = { openQuery.value = null },
-                    onLanguageChange = { tag ->
-                        MusicGraph.preferences.setLanguage(tag)
-                        recreate()
-                    }
-                )
+                if (onboardingDone) {
+                    MusicApp(
+                        openUrl = openUrl,
+                        onConsumedUrl = { openUrl.value = null },
+                        openQuery = openQuery,
+                        onConsumedQuery = { openQuery.value = null },
+                        onLanguageChange = changeLanguage
+                    )
+                } else {
+                    OnboardingScreen(
+                        language = language,
+                        onLanguageChange = changeLanguage,
+                        onFinish = {
+                            MusicGraph.preferences.setOnboardingDone(true)
+                            requestNotificationPermission()
+                        }
+                    )
+                }
             }
         }
     }
@@ -59,6 +77,11 @@ class MusicMainActivity : ComponentActivity() {
         setIntent(intent)
         openUrl.value = intent.getStringExtra(EXTRA_OPEN_URL)
         openQuery.value = intent.getStringExtra(EXTRA_SEARCH_QUERY)
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        MusicGraph.sync.onAppForeground()
     }
 
     private fun requestNotificationPermission() {

@@ -131,6 +131,16 @@ class MusicPreferences(context: Context) {
         _groupParts.value = enabled
     }
 
+    private val _onboardingDone = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
+
+    /** Whether the first-launch guide was finished or skipped. */
+    val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
+
+    fun setOnboardingDone(done: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
+        _onboardingDone.value = done
+    }
+
     var lastUpdateCheck: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
@@ -190,5 +200,6 @@ class MusicPreferences(context: Context) {
         const val KEY_LAST_UPDATE_CHECK = "last_update_check"
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         const val KEY_GROUP_PARTS = "group_parts"
+        const val KEY_ONBOARDING_DONE = "onboarding_done"
     }
 }

@@ -34,6 +34,13 @@ interface TrackDao {
     @Query("SELECT * FROM music_tracks WHERE id = :id")
     fun observeById(id: Long): Flow<TrackEntity?>
 
+    @Query("SELECT * FROM music_tracks WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
+    suspend fun getFavorites(): List<TrackEntity>
+
+    /** Favourite ids only, so that download progress updates are filtered out cheaply. */
+    @Query("SELECT id FROM music_tracks WHERE isFavorite = 1 ORDER BY id")
+    fun observeFavoriteIds(): Flow<List<Long>>
+
     @Query("SELECT * FROM music_tracks WHERE id = :id")
     suspend fun getById(id: Long): TrackEntity?
 
@@ -132,6 +139,23 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM music_playlists WHERE id = :id")
     suspend fun getById(id: Long): PlaylistEntity?
+
+    @Query("SELECT * FROM music_playlists ORDER BY createdAt ASC")
+    suspend fun getAll(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM music_playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun entries(playlistId: Long): List<PlaylistTrackEntity>
+
+    /**
+     * Playlist names and membership without touching the songs table, so that the flow only
+     * fires for changes that matter to sync.
+     */
+    @Query(
+        "SELECT p.id AS playlistId, p.name AS name, pt.trackId AS trackId, pt.position AS position " +
+            "FROM music_playlists p LEFT JOIN music_playlist_tracks pt ON pt.playlistId = p.id " +
+            "ORDER BY p.id, pt.position"
+    )
+    fun observeSyncRows(): Flow<List<PlaylistSyncRow>>
 
     @Insert
     suspend fun insert(playlist: PlaylistEntity): Long
