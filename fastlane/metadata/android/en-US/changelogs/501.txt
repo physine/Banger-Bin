@@ -1,0 +1,5 @@
+### New Features
+
+- GitHub sync: keep playlists and favourites in a private GitHub repository with a personal access token, and sync them across devices. Changes from every device are merged, and nothing is deleted when a device connects for the first time
+- Sync runs on start, a few seconds after a change, when returning to the app and on demand from Me > Cloud sync; the token is stored encrypted on the device
+- A welcome guide on first launch sets up language, theme and sync, and can be reopened from Me > About
