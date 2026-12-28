@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -105,6 +106,7 @@ fun ProfileScreen(
     onClearHistory: () -> Unit,
     onDeleteAll: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenDownloadSettings: () -> Unit,
     onLanguageChange: (String) -> Unit,
     onLogin: (MusicAccountService) -> Unit,
     onLogout: (MusicAccountService) -> Unit,
@@ -330,6 +332,12 @@ fun ProfileScreen(
                     title = stringResource(R.string.pm_download_quality),
                     subtitle = qualityLabel,
                     onClick = { qualityDialog = true }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Folder,
+                    title = stringResource(R.string.pm_download_settings_title),
+                    subtitle = stringResource(R.string.pm_download_paths_sub),
+                    onClick = onOpenDownloadSettings
                 )
                 SettingsRow(
                     icon = Icons.Rounded.Sort,

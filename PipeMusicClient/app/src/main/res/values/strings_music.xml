@@ -447,4 +447,38 @@
     <string name="pm_source_priority">Source priority</string>
     <string name="pm_source_priority_desc">When a song is available from several sources, they are tried in this order. A per-song or per-playlist override, when set, is tried first.</string>
     <string name="pm_source_priority_reset">Reset to default</string>
+
+    <!-- Phase 1: download paths and rules -->
+    <string name="pm_download_settings_title">Download paths</string>
+    <string name="pm_download_settings_sub">Folder templates, rules and where files are saved</string>
+    <string name="pm_download_paths_sub">Configure folder templates</string>
+    <string name="pm_download_audio_template">Audio template</string>
+    <string name="pm_download_video_template">Video template (reserved)</string>
+    <string name="pm_download_template_hint">{source} {artist} {album} {title} {playlist} {channel}</string>
+    <string name="pm_download_template_preview">Preview: %1$s</string>
+    <string name="pm_download_template_invalid_empty">Enter a template.</string>
+    <string name="pm_download_template_invalid_no_placeholder">Use at least one placeholder such as {title}.</string>
+    <string name="pm_download_template_invalid_unknown">Unknown placeholder. Allowed: {source} {artist} {album} {title} {playlist} {channel}.</string>
+    <string name="pm_download_template_invalid_unsafe">A template segment cannot be . or .. .</string>
+    <string name="pm_download_ask_where">Ask where to download</string>
+    <string name="pm_download_ask_where_sub">Choose a folder for single songs, or once for a whole playlist</string>
+    <string name="pm_download_rules_title">Per-playlist and per-channel rules</string>
+    <string name="pm_download_rules_desc">Override the audio template for a playlist or channel. Clear a field to remove its rule.</string>
+    <string name="pm_download_rule_playlist">Playlist: %1$s</string>
+    <string name="pm_download_rule_channel">Channel: %1$s</string>
+    <string name="pm_download_rule_default">Default template</string>
+    <string name="pm_download_rule_edit_title">Folder rule</string>
+    <string name="pm_download_add_channel_rule">Add channel rule</string>
+    <string name="pm_download_rule_channel_name">Channel / uploader name</string>
+    <string name="pm_download_channel_required">Enter a channel or uploader name.</string>
+    <string name="pm_download_rule_template">Template</string>
+    <string name="pm_download_rules_empty">No custom channel rules yet.</string>
+    <string name="pm_download_rule_saved">Rule saved</string>
+    <string name="pm_download_saved">Download settings saved</string>
+    <string name="pm_download_error_no_permission">No permission to write to the selected folder. Pick the folder again.</string>
+    <string name="pm_playlist_folder_rule">Download folder rule</string>
+    <string name="pm_playlist_download_rule_title">Folder template for this playlist</string>
+    <string name="pm_playlist_download_rule_sub">Leave blank to use the channel rule or global audio template.</string>
+    <string name="pm_download_dest_saf">Saved to the selected folder. To change it, clear this download and download again.</string>
+    <string name="pm_download_retry_action">Retry</string>
 </resources>

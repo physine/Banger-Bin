@@ -24,8 +24,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -91,11 +93,15 @@ fun PlaylistDetailScreen(
     supportsParts: (Int) -> Boolean = { false },
     onShowParts: (TrackEntity) -> Unit = {},
     onAddTracks: (List<Long>) -> Unit = {},
-    onRemoveTracks: (List<TrackEntity>) -> Unit = {}
+    onRemoveTracks: (List<TrackEntity>) -> Unit = {},
+    onDownloadAll: (List<TrackEntity>) -> Unit = {},
+    folderRule: String? = null,
+    onFolderRuleChange: (String?) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var folderRuleDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
     var deleteDialog by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf(playlist?.name.orEmpty()) }
@@ -156,6 +162,16 @@ fun PlaylistDetailScreen(
                                 menu = false
                                 nameInput = playlist?.name.orEmpty()
                                 renameDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.pm_playlist_folder_rule)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Folder, contentDescription = null)
+                            },
+                            onClick = {
+                                menu = false
+                                folderRuleDialog = true
                             }
                         )
                         DropdownMenuItem(
@@ -251,6 +267,21 @@ fun PlaylistDetailScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = stringResource(R.string.pm_action_shuffle),
+                                tint = Color.White
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(
+                            onClick = { onDownloadAll(tracks) },
+                            enabled = tracks.isNotEmpty(),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = stringResource(R.string.pm_action_download_all),
                                 tint = Color.White
                             )
                         }
@@ -435,6 +466,27 @@ fun PlaylistDetailScreen(
             dismissButton = {
                 TextButton(onClick = { renameDialog = false }) {
                     Text(stringResource(R.string.pm_action_cancel))
+                }
+            }
+        )
+    }
+
+    if (folderRuleDialog) {
+        FolderRuleTemplateDialog(
+            title = stringResource(R.string.pm_playlist_download_rule_title),
+            description = stringResource(R.string.pm_playlist_download_rule_sub),
+            initialTemplate = folderRule.orEmpty(),
+            onDismiss = { folderRuleDialog = false },
+            onSave = { template ->
+                onFolderRuleChange(template.ifBlank { null })
+                folderRuleDialog = false
+            },
+            onClear = if (folderRule.isNullOrBlank()) {
+                null
+            } else {
+                {
+                    onFolderRuleChange(null)
+                    folderRuleDialog = false
                 }
             }
         )
