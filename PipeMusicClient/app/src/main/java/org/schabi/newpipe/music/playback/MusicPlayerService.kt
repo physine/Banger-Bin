@@ -222,8 +222,24 @@ class MusicPlayerService : Service(), Player.Listener {
         // in-place scan, or a download saved into a user-picked tree. A local row whose document
         // disappeared must not fall through to a remote URL that does not exist.
         val localUri = MusicGraph.repository.localSourceUri(track)
-        audioQuality = localUri?.let { uri ->
-            LocalAudioQuality.describe(this, uri, track.mimeType, track.bitrateBps)
+        audioQuality = localUri?.let { AudioQuality.local(track.mimeType, track.bitrateBps) }
+        if (localUri != null) {
+            // MediaExtractor may touch a slow SAF provider; keep the player start non-blocking and
+            // refine the codec label off the main thread. The stored-MIME badge is already shown.
+            scope.launch {
+                val detected = withContext(Dispatchers.IO) {
+                    LocalAudioQuality.describe(
+                        this@MusicPlayerService,
+                        localUri,
+                        track.mimeType,
+                        track.bitrateBps
+                    )
+                }
+                if (queue.current?.id == track.id) {
+                    audioQuality = detected
+                    publish()
+                }
+            }
         }
         updateMetadata(track)
         loadArtwork(track)

@@ -135,6 +135,7 @@ fun LibraryScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var folderExpanded by remember { mutableStateOf(setOf<String>()) }
+    var knownFolderRoots by remember { mutableStateOf(setOf<String>()) }
 
     val offline = tracks.filter {
         it.type == TRACK_TYPE_LOCAL || it.downloadState == DOWNLOAD_COMPLETED
@@ -172,9 +173,10 @@ fun LibraryScreen(
         LocalFolderTree.flatten(folderTree, folderExpanded)
     }
     LaunchedEffect(folders) {
-        // Folders start open so newly added subfolders are visible without extra taps; collapsing
-        // one is kept until the user leaves the screen.
-        folderExpanded = folderExpanded + folders.map { it.treeUri }
+        // New roots start open; later rescan list updates must not reopen a root the user closed.
+        val currentRoots = folders.map { it.treeUri }.toSet()
+        folderExpanded = folderExpanded + (currentRoots - knownFolderRoots)
+        knownFolderRoots = currentRoots
     }
 
     fun toggle(ids: Collection<Long>) {

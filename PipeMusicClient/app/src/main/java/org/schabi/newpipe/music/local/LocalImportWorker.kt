@@ -246,30 +246,34 @@ class LocalImportWorker(
         var displayName: String? = null
         var size: Long? = null
         var modified = 0L
+        // OpenableColumns are supported by every document provider; LAST_MODIFIED is queried
+        // separately so a provider that rejects that column does not hide the display name/size.
         runCatching {
             resolver.query(
                 uri,
-                arrayOf(
-                    OpenableColumns.DISPLAY_NAME,
-                    OpenableColumns.SIZE,
-                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
-                ),
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                 null,
                 null,
                 null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     displayName = cursor.getString(0)
-                    if (cursor.getColumnIndex(OpenableColumns.SIZE) >= 0 && !cursor.isNull(1)) {
+                    if (!cursor.isNull(1)) {
                         size = cursor.getLong(1)
                     }
-                    if (cursor.getColumnIndex(
-                            DocumentsContract.Document.COLUMN_LAST_MODIFIED
-                        ) >= 0 &&
-                        !cursor.isNull(2)
-                    ) {
-                        modified = cursor.getLong(2)
-                    }
+                }
+            }
+        }
+        runCatching {
+            resolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                    modified = cursor.getLong(0)
                 }
             }
         }
