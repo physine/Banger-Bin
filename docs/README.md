@@ -10,7 +10,10 @@ provided as a convenience under [`docs/zh-CN/`](zh-CN/README.md) and
 | --- | --- |
 | [Build and development](BUILD.md) | Requirements, SDK setup, Gradle tasks, tests and build troubleshooting |
 | [Architecture](ARCHITECTURE.md) | Modules, packages, data layer, playback, workers and UI structure |
-| [Features and usage](FEATURES.md) | Screens, playback controls, downloads, folder import, playlists and themes |
+| [Phase 1 architecture map](PHASE1_ARCHITECTURE.md) | Pre-change map, integration points, migration plan and Phase 1 work packages |
+| [Phase 1 report](PHASE1_REPORT.md) | Per-task plans, files, changes, migrations, manual test steps, risks and follow-ups |
+| [Phase 1 verification](PHASE1_VERIFICATION.md) | Build, unit-test, lint and APK results for Phase 1 |
+| [Features and usage](FEATURES.md) | Screens, playback controls, downloads, in-place local folders, playlists and themes |
 | [FAQ](FAQ.md) | Known limitations, playback and download problems, privacy and storage |
 | [Release process](RELEASE.md) | Versioning, APK variants, signing and how a release is published |
 | [Contributing](../CONTRIBUTING.md) | Workflow, code style, commits and pull requests |
