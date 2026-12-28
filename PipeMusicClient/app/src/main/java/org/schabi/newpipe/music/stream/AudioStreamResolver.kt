@@ -13,17 +13,22 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.quality.AudioQuality
+import org.schabi.newpipe.music.quality.StreamQualityMapper
 import org.schabi.newpipe.player.helper.PlayerDataSource
 import org.schabi.newpipe.player.resolver.AudioPlaybackResolver
 import org.schabi.newpipe.util.AudioStreamSelector
 import org.schabi.newpipe.util.ExtractorHelper
+import org.schabi.newpipe.util.StreamFilters
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 data class ResolvedAudio(
     val mediaSource: MediaSource,
     val durationMs: Long,
-    val streamInfo: StreamInfo
+    val streamInfo: StreamInfo,
+    /** Description of the stream that [mediaSource] was built from. */
+    val quality: AudioQuality
 )
 
 data class DownloadableStream(
@@ -66,7 +71,30 @@ class AudioStreamResolver(context: Context) {
                 strings.getString(R.string.pm_player_error_no_audio)
             )
         val duration = if (info.duration > 0) info.duration * 1000 else track.durationMs
-        return ResolvedAudio(source, duration, info)
+        return ResolvedAudio(source, duration, info, describeQuality(info))
+    }
+
+    /**
+     * Mirrors the filtering and selection that [AudioPlaybackResolver] applies so the badge names
+     * the stream ExoPlayer is actually given, including the same language/quality preference and
+     * unsupported-format filtering. Falls back to the highest-bitrate audio stream for live or
+     * unusual infos where the selector cannot pick one.
+     */
+    private fun describeQuality(info: StreamInfo): AudioQuality {
+        val source = StreamQualityMapper.sourceOf(info.serviceId)
+        val streams = ArrayList<AudioStream>(info.audioStreams)
+        runCatching { StreamFilters.removeTorrentStreams(streams) }
+        val supported = runCatching {
+            StreamFilters.filterUnsupportedFormats(streams, appContext)
+        }.getOrElse { streams }
+        val index = runCatching {
+            AudioStreamSelector.getAudioFormatIndex(appContext, supported, null)
+        }.getOrDefault(-1)
+        val selected = supported.getOrNull(index)
+            ?: info.audioStreams.maxByOrNull { maxOf(it.bitrate, it.averageBitrate) }
+            ?: return AudioQuality(source)
+        val bitrate = maxOf(selected.bitrate, selected.averageBitrate)
+        return StreamQualityMapper.describe(source, selected.codec, selected.format, bitrate)
     }
 
     /**

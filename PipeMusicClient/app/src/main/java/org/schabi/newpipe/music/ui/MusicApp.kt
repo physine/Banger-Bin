@@ -95,6 +95,7 @@ fun MusicApp(
 
     val themeConfig by MusicGraph.preferences.theme.collectAsStateWithLifecycle()
     val downloadQuality by MusicGraph.preferences.downloadQuality.collectAsStateWithLifecycle()
+    val sourcePriority by MusicGraph.preferences.sourcePriority.collectAsStateWithLifecycle()
     val language by MusicGraph.preferences.language.collectAsStateWithLifecycle()
     val accountState by viewModel.accountState.collectAsStateWithLifecycle()
     val player by MusicPlayerController.state.collectAsStateWithLifecycle()
@@ -472,6 +473,10 @@ fun MusicApp(
                                 downloadsCount = downloadedTracks.size,
                                 themeConfig = themeConfig,
                                 downloadQuality = downloadQuality,
+                                sourcePriority = sourcePriority,
+                                onSourcePriorityChange = { priority ->
+                                    MusicGraph.preferences.setSourcePriority(priority)
+                                },
                                 language = language,
                                 accountState = accountState,
                                 activeDownloads = activeDownloads,
