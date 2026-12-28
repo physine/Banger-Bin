@@ -35,7 +35,7 @@ object StreamQualityMapper {
         bitrateKbps = AudioQuality.bitrateKbps(bitrateBps)
     )
 
-    private fun codecOf(format: MediaFormat?): AudioCodec? = when (format) {
+    fun codecOf(format: MediaFormat?): AudioCodec? = when (format) {
         MediaFormat.OPUS, MediaFormat.WEBMA_OPUS -> AudioCodec.OPUS
         MediaFormat.M4A -> AudioCodec.AAC
         MediaFormat.MP3 -> AudioCodec.MP3

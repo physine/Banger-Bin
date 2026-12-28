@@ -8,10 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
@@ -35,15 +37,24 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
 import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.download.AppPrivateDownloadDestination
+import org.schabi.newpipe.music.download.DownloadPathTemplate
+import org.schabi.newpipe.music.download.DownloadTemplateContext
+import org.schabi.newpipe.music.download.SafDownloadDestination
+import org.schabi.newpipe.music.quality.StreamQualityMapper
 import org.schabi.newpipe.music.ui.MusicMainActivity
 import org.schabi.newpipe.util.ServiceHelper
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 
 /**
  * Downloads the audio of a remote song. The streaming URL is resolved inside the worker so that
  * an expired URL from an earlier search result is never reused.
+ *
+ * The finished bytes are staged under the app-private music directory and then committed, without
+ * re-encoding, into either the app library (using the configured audio template and per-playlist /
+ * per-channel rule) or a user-picked SAF tree ("ask where to download"). Track state and progress
+ * remain on the Track row so the UI only observes Room.
  */
 class AudioDownloadWorker(
     appContext: Context,
@@ -76,8 +87,21 @@ class AudioDownloadWorker(
             return Result.failure()
         }
 
+        val treeUri = inputData.getString(KEY_TREE_URI)?.takeIf { it.isNotBlank() }
+        val playlistId = inputData.getLong(KEY_PLAYLIST_ID, -1).takeIf { it > 0 }
+        val playlistName = inputData.getString(KEY_PLAYLIST_NAME)?.takeIf { it.isNotBlank() }
+        val channelName = inputData.getString(KEY_CHANNEL_NAME)?.takeIf { it.isNotBlank() }
+            ?: track.artist.takeIf { it.isNotBlank() }
+        val stageDir = File(repository.musicDir, "$STAGING_DIR/$trackId")
+
         return try {
             repository.setDownloadState(trackId, DOWNLOAD_QUEUED, 0, null)
+            if (stageDir.exists() && !stageDir.deleteRecursively()) {
+                throw IOException("could not clear staging directory")
+            }
+            if (!stageDir.mkdirs()) {
+                throw IOException("could not create staging directory")
+            }
             val resolver = AudioStreamResolver(applicationContext)
             val info = withContext(Dispatchers.IO) {
                 resolver.loadInfo(track.serviceId, track.remoteUrl)
@@ -86,85 +110,108 @@ class AudioDownloadWorker(
                 ?: throw IOException(string(R.string.pm_download_error_no_audio))
 
             repository.setDownloadState(trackId, DOWNLOADING, 0, null)
-            val baseName = safeName(track.title)
-            if (stream.sabrStream != null) {
-                val sabrFile = File(repository.musicDir, "${baseName}_${track.id}.${stream.suffix}")
-                withContext(Dispatchers.IO) {
-                    var lastUpdate = 0L
-                    SabrAudioDownloader(
-                        File(applicationContext.cacheDir, "music-sabr/${track.id}"),
-                        { isStopped }
-                    ) { progress ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastUpdate > 500) {
-                            lastUpdate = now
-                            runBlocking {
-                                repository.setDownloadState(trackId, DOWNLOADING, progress, null)
-                            }
-                        }
-                    }.download(stream.sabrStream, sabrFile)
-                }
-                repository.setDownloadState(trackId, DOWNLOADING, 99, null)
-                val sabrArtwork = withContext(Dispatchers.IO) { downloadArtwork(track) }
-                repository.completeDownload(
-                    trackId,
-                    sabrFile.absolutePath,
-                    sabrFile.length(),
-                    stream.mimeType,
-                    sabrArtwork
-                )
-                notifyFinished(track, string(R.string.pm_download_complete))
-                return Result.success(workDataOf(KEY_PATH to sabrFile.absolutePath))
-            }
-            if (stream.isHls) {
-                val hlsFile = downloadHlsFile(stream, track, baseName)
-                repository.setDownloadState(trackId, DOWNLOADING, 99, null)
-                val hlsArtwork = withContext(Dispatchers.IO) { downloadArtwork(track) }
-                repository.completeDownload(
-                    trackId,
-                    hlsFile.absolutePath,
-                    hlsFile.length(),
-                    stream.mimeType,
-                    hlsArtwork
-                )
-                notifyFinished(track, string(R.string.pm_download_complete))
-                return Result.success(workDataOf(KEY_PATH to hlsFile.absolutePath))
-            }
-            val temp = File(repository.musicDir, "${baseName}_${track.id}.${stream.suffix}.part")
-            val finalFile = File(repository.musicDir, "${baseName}_${track.id}.${stream.suffix}")
+            val extension = DownloadPathTemplate.sanitizeExtension(stream.suffix)
+            val stageFile = File(stageDir, "audio.$extension")
 
-            withContext(Dispatchers.IO) {
-                download(stream, temp, trackId)
+            when {
+                stream.sabrStream != null -> {
+                    withContext(Dispatchers.IO) {
+                        var lastUpdate = 0L
+                        SabrAudioDownloader(
+                            File(applicationContext.cacheDir, "music-sabr/${track.id}"),
+                            { isStopped }
+                        ) { progress ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastUpdate > 500) {
+                                lastUpdate = now
+                                runBlocking {
+                                    repository.setDownloadState(trackId, DOWNLOADING, progress, null)
+                                }
+                            }
+                        }.download(stream.sabrStream, stageFile)
+                    }
+                }
+
+                stream.isHls -> {
+                    withContext(Dispatchers.IO) { downloadHlsFile(stream, stageFile) }
+                }
+
+                else -> {
+                    val temp = File(stageDir, "source.$extension.part")
+                    withContext(Dispatchers.IO) { download(stream, temp, trackId) }
+                    if (isStopped) {
+                        throw CancellationException("download cancelled")
+                    }
+                    withContext(Dispatchers.IO) {
+                        if (stream.needsAudioExtraction) {
+                            extractAudio(temp, stageFile)
+                        } else if (!temp.renameTo(stageFile)) {
+                            temp.copyTo(stageFile, overwrite = true)
+                            temp.delete()
+                        }
+                    }
+                }
             }
+
             if (isStopped) {
                 throw CancellationException("download cancelled")
             }
-
-            var resultFile = finalFile
-            if (stream.needsAudioExtraction) {
-                resultFile = extractAudio(temp, finalFile)
-            } else if (!temp.renameTo(finalFile)) {
-                temp.copyTo(finalFile, overwrite = true)
-                temp.delete()
-            }
-            if (!resultFile.exists() || resultFile.length() == 0L) {
+            if (!stageFile.exists() || stageFile.length() == 0L) {
                 throw IOException(string(R.string.pm_download_error_empty))
             }
 
+            repository.setDownloadState(trackId, DOWNLOADING, 99, null)
             val artwork = withContext(Dispatchers.IO) { downloadArtwork(track) }
+
+            val template = MusicGraph.preferences.resolveAudioTemplate(
+                playlistId = playlistId,
+                playlistName = playlistName,
+                channelName = channelName
+            )
+            val rendered = DownloadPathTemplate.render(
+                template,
+                DownloadTemplateContext(
+                    source = StreamQualityMapper.sourceOf(track.serviceId).folderName,
+                    artist = track.artist,
+                    album = track.album,
+                    title = track.title,
+                    playlist = playlistName.orEmpty(),
+                    channel = channelName.orEmpty()
+                )
+            )
+            val destination = if (treeUri != null) {
+                SafDownloadDestination(
+                    context = applicationContext,
+                    treeUri = Uri.parse(treeUri),
+                    relative = rendered,
+                    extension = extension,
+                    mimeType = stream.mimeType
+                )
+            } else {
+                AppPrivateDownloadDestination(
+                    rootDir = repository.musicDir,
+                    relative = rendered,
+                    extension = extension
+                )
+            }
+            val committed = withContext(Dispatchers.IO) { destination.commit(stageFile) }
+            stageDir.deleteRecursively()
             repository.completeDownload(
                 trackId,
-                resultFile.absolutePath,
-                resultFile.length(),
+                committed.mediaUri,
+                committed.fileSize,
                 stream.mimeType,
-                artwork
+                artwork,
+                bitrateBps = stream.bitrateBps
             )
             notifyFinished(track, string(R.string.pm_download_complete))
-            Result.success(workDataOf(KEY_PATH to resultFile.absolutePath))
+            Result.success(workDataOf(KEY_PATH to committed.mediaUri))
         } catch (cancelled: CancellationException) {
+            stageDir.deleteRecursively()
             repository.setDownloadState(trackId, DOWNLOAD_NONE, 0, null)
             throw cancelled
         } catch (error: Exception) {
+            stageDir.deleteRecursively()
             val message = friendlyError(error)
             repository.setDownloadState(trackId, DOWNLOAD_FAILED, 0, message)
             notifyFinished(
@@ -185,75 +232,70 @@ class AudioDownloadWorker(
 
     private suspend fun download(stream: DownloadableStream, temp: File, trackId: Long) =
         withContext(Dispatchers.IO) {
-        val client = DownloaderImpl.getInstance().client
-        val requestBuilder = Request.Builder()
-            .url(stream.url)
-            .header(
-                "User-Agent",
-                stream.headers["User-Agent"] ?: DownloaderImpl.USER_AGENT
-            )
-            .header("Accept-Encoding", "identity")
-            .header("Range", "bytes=0-")
-        stream.headers.forEach { (key, value) ->
-            if (key != "User-Agent" && key != "Accept-Encoding" && key != "Range") {
-                requestBuilder.header(key, value)
+            val client = DownloaderImpl.getInstance().client
+            val requestBuilder = Request.Builder()
+                .url(stream.url)
+                .header(
+                    "User-Agent",
+                    stream.headers["User-Agent"] ?: DownloaderImpl.USER_AGENT
+                )
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=0-")
+            stream.headers.forEach { (key, value) ->
+                if (key != "User-Agent" && key != "Accept-Encoding" && key != "Range") {
+                    requestBuilder.header(key, value)
+                }
             }
-        }
-        client.newCall(requestBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code}")
-            }
-            val body = response.body
-                ?: throw IOException(string(R.string.pm_download_error_generic))
-            val total = body.contentLength()
-            var copied = 0L
-            var lastUpdate = 0L
-            body.byteStream().use { input ->
-                temp.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (isStopped) {
-                            throw CancellationException("download cancelled")
-                        }
-                        val read = input.read(buffer)
-                        if (read < 0) {
-                            break
-                        }
-                        output.write(buffer, 0, read)
-                        copied += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastUpdate > 500) {
-                            lastUpdate = now
-                            val progress = if (total > 0) {
-                                (copied * 100 / total).toInt().coerceIn(0, 99)
-                            } else {
-                                0
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("HTTP ${response.code}")
+                }
+                val body = response.body
+                    ?: throw IOException(string(R.string.pm_download_error_generic))
+                val total = body.contentLength()
+                var copied = 0L
+                var lastUpdate = 0L
+                body.byteStream().use { input ->
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            if (isStopped) {
+                                throw CancellationException("download cancelled")
                             }
-                            MusicGraph.repository.setDownloadState(
-                                trackId,
-                                DOWNLOADING,
-                                progress,
-                                null
-                            )
+                            val read = input.read(buffer)
+                            if (read < 0) {
+                                break
+                            }
+                            output.write(buffer, 0, read)
+                            copied += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastUpdate > 500) {
+                                lastUpdate = now
+                                val progress = if (total > 0) {
+                                    (copied * 100 / total).toInt().coerceIn(0, 99)
+                                } else {
+                                    0
+                                }
+                                MusicGraph.repository.setDownloadState(
+                                    trackId,
+                                    DOWNLOADING,
+                                    progress,
+                                    null
+                                )
+                            }
                         }
                     }
                 }
+                val progress = if (total > 0) {
+                    (copied * 100 / total).toInt().coerceIn(0, 99)
+                } else {
+                    0
+                }
+                MusicGraph.repository.setDownloadState(trackId, DOWNLOADING, progress, null)
             }
-            val progress = if (total > 0) {
-                (copied * 100 / total).toInt().coerceIn(0, 99)
-            } else {
-                0
-            }
-            MusicGraph.repository.setDownloadState(trackId, DOWNLOADING, progress, null)
         }
-    }
 
-    private suspend fun downloadHlsFile(
-        stream: DownloadableStream,
-        track: TrackEntity,
-        baseName: String
-    ): File = withContext(Dispatchers.IO) {
-        val output = File(MusicGraph.repository.musicDir, "${baseName}_${track.id}.${stream.suffix}")
+    private fun downloadHlsFile(stream: DownloadableStream, output: File) {
         if (output.exists()) {
             output.delete()
         }
@@ -278,7 +320,6 @@ class AudioDownloadWorker(
             output.delete()
             throw IOException(string(R.string.pm_download_error_hls))
         }
-        output
     }
 
     private fun extractAudio(temp: File, target: File): File {
@@ -332,6 +373,8 @@ class AudioDownloadWorker(
     private fun friendlyError(error: Throwable): String {
         val text = error.message.orEmpty()
         return when {
+            error is SecurityException ->
+                string(R.string.pm_download_error_no_permission)
             error is org.schabi.newpipe.extractor.exceptions.AntiBotException ||
                 text.contains("not a bot", true) ->
                 string(R.string.pm_player_error_antibot)
@@ -346,10 +389,6 @@ class AudioDownloadWorker(
             else -> string(R.string.pm_download_error_generic)
         }
     }
-
-    private fun safeName(title: String): String =
-        title.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").take(60).trim()
-            .ifBlank { "track" }
 
     private fun createChannel() = createChannel(applicationContext)
 
@@ -406,6 +445,11 @@ class AudioDownloadWorker(
         const val KEY_TRACK_ID = "track_id"
         const val KEY_PATH = "path"
         const val KEY_ERROR = "error"
+        const val KEY_TREE_URI = "download_tree_uri"
+        const val KEY_PLAYLIST_ID = "download_playlist_id"
+        const val KEY_PLAYLIST_NAME = "download_playlist_name"
+        const val KEY_CHANNEL_NAME = "download_channel_name"
+        const val STAGING_DIR = ".staging"
 
         /** Shared with [PartsMergeWorker], which also writes into the library. */
         const val CHANNEL_ID = "music_download"
@@ -428,9 +472,22 @@ class AudioDownloadWorker(
 
         fun workName(trackId: Long): String = "pipemusic-download-$trackId"
 
-        fun enqueue(context: Context, trackId: Long) {
+        fun enqueue(
+            context: Context,
+            trackId: Long,
+            treeUri: String? = null,
+            playlistId: Long? = null,
+            playlistName: String? = null,
+            channelName: String? = null
+        ) {
+            val data = Data.Builder()
+                .putLong(KEY_TRACK_ID, trackId)
+            treeUri?.takeIf { it.isNotBlank() }?.let { data.putString(KEY_TREE_URI, it) }
+            playlistId?.takeIf { it > 0 }?.let { data.putLong(KEY_PLAYLIST_ID, it) }
+            playlistName?.takeIf { it.isNotBlank() }?.let { data.putString(KEY_PLAYLIST_NAME, it) }
+            channelName?.takeIf { it.isNotBlank() }?.let { data.putString(KEY_CHANNEL_NAME, it) }
             val request = OneTimeWorkRequestBuilder<AudioDownloadWorker>()
-                .setInputData(workDataOf(KEY_TRACK_ID to trackId))
+                .setInputData(data.build())
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

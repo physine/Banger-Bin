@@ -52,6 +52,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.download.DownloadRuleKeys
 import org.schabi.newpipe.music.playback.MusicPlayerController
 import org.schabi.newpipe.music.playback.PlaybackQueue
 import org.schabi.newpipe.music.stream.PartGroups
@@ -67,6 +68,7 @@ import org.schabi.newpipe.music.ui.components.QueueSheet
 import org.schabi.newpipe.music.ui.components.SleepTimerSheet
 import org.schabi.newpipe.music.ui.components.UpdateDialog
 import org.schabi.newpipe.music.ui.components.TrackActionsSheet
+import org.schabi.newpipe.music.ui.screens.DownloadSettingsScreen
 import org.schabi.newpipe.music.ui.screens.HomeScreen
 import org.schabi.newpipe.music.ui.screens.LibraryScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistDetailScreen
@@ -77,8 +79,21 @@ import org.schabi.newpipe.music.ui.theme.ColorSchemeFactory
 import org.schabi.newpipe.music.ui.theme.ThemeSettingsScreen
 import org.schabi.newpipe.music.ui.viewmodel.DownloadFeedback
 import org.schabi.newpipe.music.ui.viewmodel.MusicViewModel
+import org.schabi.newpipe.music.ui.viewmodel.SearchSong
 import org.schabi.newpipe.music.ui.viewmodel.UpdateCheckResult
 import org.schabi.newpipe.music.ui.screens.GitHubSyncScreen
+
+/** A download waiting for the optional "ask where" folder picker before it is queued. */
+private sealed interface PendingDownload {
+    data class SingleTrack(val track: TrackEntity) : PendingDownload
+    data class SearchTrack(val song: SearchSong) : PendingDownload
+    data class SongList(val indices: List<Int>) : PendingDownload
+    data class PlaylistBatch(
+        val tracks: List<TrackEntity>,
+        val playlistId: Long?,
+        val playlistName: String?
+    ) : PendingDownload
+}
 
 @Composable
 fun MusicApp(
@@ -96,6 +111,13 @@ fun MusicApp(
     val themeConfig by MusicGraph.preferences.theme.collectAsStateWithLifecycle()
     val downloadQuality by MusicGraph.preferences.downloadQuality.collectAsStateWithLifecycle()
     val sourcePriority by MusicGraph.preferences.sourcePriority.collectAsStateWithLifecycle()
+    val downloadAudioTemplate by MusicGraph.preferences.downloadAudioTemplate
+        .collectAsStateWithLifecycle()
+    val downloadVideoTemplate by MusicGraph.preferences.downloadVideoTemplate
+        .collectAsStateWithLifecycle()
+    val askWhereToDownload by MusicGraph.preferences.askWhereToDownload
+        .collectAsStateWithLifecycle()
+    val downloadRules by MusicGraph.preferences.downloadRules.collectAsStateWithLifecycle()
     val language by MusicGraph.preferences.language.collectAsStateWithLifecycle()
     val accountState by viewModel.accountState.collectAsStateWithLifecycle()
     val player by MusicPlayerController.state.collectAsStateWithLifecycle()
@@ -130,6 +152,8 @@ fun MusicApp(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showDownloadsSheet by remember { mutableStateOf(false) }
+    var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var showSyncScreen by rememberSaveable { mutableStateOf(false) }
     val syncState by MusicGraph.sync.state.collectAsStateWithLifecycle()
     var pendingLoginService by remember { mutableStateOf<MusicAccountService?>(null) }
@@ -162,6 +186,109 @@ fun MusicApp(
         detailId?.let { viewModel.playlistTracks(it) } ?: flowOf(emptyList<TrackEntity>())
     }
     val detailTracks by detailTracksFlow.collectAsStateWithLifecycle(emptyList())
+
+    fun showDownloadFeedback(feedback: DownloadFeedback) {
+        val message = when (feedback) {
+            DownloadFeedback.STARTED -> R.string.pm_feedback_download_queued
+            DownloadFeedback.ALREADY_DOWNLOADED -> R.string.pm_feedback_download_already
+            DownloadFeedback.IN_PROGRESS -> R.string.pm_feedback_download_in_progress
+            DownloadFeedback.NO_SOURCE -> R.string.pm_feedback_download_no_source
+        }
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(message),
+                actionLabel = if (feedback == DownloadFeedback.STARTED) {
+                    context.getString(R.string.pm_action_view_downloads)
+                } else {
+                    null
+                },
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                showDownloadsSheet = true
+            }
+        }
+    }
+
+    fun runPendingDownload(request: PendingDownload, treeUri: String?) {
+        when (request) {
+            is PendingDownload.SingleTrack -> viewModel.startDownload(
+                context,
+                request.track,
+                ::showDownloadFeedback,
+                treeUri = treeUri
+            )
+
+            is PendingDownload.SearchTrack -> viewModel.downloadSearchSong(
+                context,
+                request.song,
+                ::showDownloadFeedback,
+                treeUri = treeUri
+            )
+
+            is PendingDownload.SongList -> viewModel.downloadSongList(
+                context,
+                request.indices,
+                { queued ->
+                    val message = if (queued > 0) {
+                        context.getString(R.string.pm_feedback_list_download_queued, queued)
+                    } else {
+                        context.getString(R.string.pm_feedback_list_download_none)
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                },
+                treeUri = treeUri
+            )
+
+            is PendingDownload.PlaylistBatch -> viewModel.downloadPlaylistTracks(
+                context = context,
+                tracks = request.tracks,
+                playlistId = request.playlistId,
+                playlistName = request.playlistName,
+                treeUri = treeUri,
+                onQueued = { queued ->
+                    val message = if (queued > 0) {
+                        context.getString(R.string.pm_feedback_list_download_queued, queued)
+                    } else {
+                        context.getString(R.string.pm_feedback_list_download_none)
+                    }
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
+            )
+        }
+    }
+
+    val downloadFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val request = pendingDownload
+        pendingDownload = null
+        if (uri != null && request != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            runPendingDownload(request, uri.toString())
+        }
+    }
+
+    fun requestDownload(request: PendingDownload) {
+        val needsFolder = askWhereToDownload && when (request) {
+            is PendingDownload.SingleTrack ->
+                request.track.remoteUrl != null &&
+                    !MusicGraph.repository.hasLocalSource(request.track)
+            else -> true
+        }
+        if (needsFolder) {
+            pendingDownload = request
+            downloadFolderLauncher.launch(null)
+        } else {
+            runPendingDownload(request, null)
+        }
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -225,30 +352,6 @@ fun MusicApp(
         loginLauncher.launch(Intent(context, service.loginActivity))
     }
 
-    fun showDownloadFeedback(feedback: DownloadFeedback) {
-        val message = when (feedback) {
-            DownloadFeedback.STARTED -> R.string.pm_feedback_download_queued
-            DownloadFeedback.ALREADY_DOWNLOADED -> R.string.pm_feedback_download_already
-            DownloadFeedback.IN_PROGRESS -> R.string.pm_feedback_download_in_progress
-            DownloadFeedback.NO_SOURCE -> R.string.pm_feedback_download_no_source
-        }
-        scope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = context.getString(message),
-                actionLabel = if (feedback == DownloadFeedback.STARTED) {
-                    context.getString(R.string.pm_action_view_downloads)
-                } else {
-                    null
-                },
-                withDismissAction = true,
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                showDownloadsSheet = true
-            }
-        }
-    }
-
     val pendingUrl by openUrl.collectAsStateWithLifecycle()
     LaunchedEffect(pendingUrl) {
         val url = pendingUrl
@@ -291,6 +394,9 @@ fun MusicApp(
     BackHandler(enabled = showSyncScreen) {
         showSyncScreen = false
     }
+    BackHandler(enabled = showDownloadSettings) {
+        showDownloadSettings = false
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AuroraBackground {
@@ -328,6 +434,26 @@ fun MusicApp(
                                 onAddTracks = { ids -> addToPlaylistIds = ids },
                                 onRemoveTracks = { removed ->
                                     removed.forEach { viewModel.removeFromPlaylist(detailId, it.id) }
+                                },
+                                onDownloadAll = { playlistTracks ->
+                                    requestDownload(
+                                        PendingDownload.PlaylistBatch(
+                                            playlistTracks,
+                                            detailId,
+                                            playlist?.name
+                                        )
+                                    )
+                                },
+                                folderRule = detailId?.let { id ->
+                                    downloadRules[DownloadRuleKeys.playlist(id)]
+                                },
+                                onFolderRuleChange = { template ->
+                                    detailId?.let { id ->
+                                        MusicGraph.preferences.setDownloadRule(
+                                            DownloadRuleKeys.playlist(id),
+                                            template
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -373,11 +499,7 @@ fun MusicApp(
                                 onSelectService = viewModel::selectService,
                                 onPlay = { song -> viewModel.playSearchSong(context, song) },
                                 onDownload = { song ->
-                                    viewModel.downloadSearchSong(
-                                        context,
-                                        song,
-                                        ::showDownloadFeedback
-                                    )
+                                    requestDownload(PendingDownload.SearchTrack(song))
                                 },
                                 onAddToPlaylist = { song ->
                                     viewModel.ensureSearchTrack(song) { track ->
@@ -521,6 +643,7 @@ fun MusicApp(
                                     )
                                 },
                                 onOpenDownloads = { showDownloadsSheet = true },
+                                onOpenDownloadSettings = { showDownloadSettings = true },
                                 onLanguageChange = onLanguageChange,
                                 onLogin = { service -> launchLogin(service) },
                                 onLogout = { service ->
@@ -595,6 +718,29 @@ fun MusicApp(
             )
         }
 
+        if (showDownloadSettings) {
+            DownloadSettingsScreen(
+                audioTemplate = downloadAudioTemplate,
+                videoTemplate = downloadVideoTemplate,
+                askWhereToDownload = askWhereToDownload,
+                rules = downloadRules,
+                playlists = playlists,
+                onAudioTemplateChange = { template ->
+                    MusicGraph.preferences.setDownloadAudioTemplate(template)
+                },
+                onVideoTemplateChange = { template ->
+                    MusicGraph.preferences.setDownloadVideoTemplate(template)
+                },
+                onAskWhereChange = { enabled ->
+                    MusicGraph.preferences.setAskWhereToDownload(enabled)
+                },
+                onRuleChange = { key, template ->
+                    MusicGraph.preferences.setDownloadRule(key, template)
+                },
+                onDismiss = { showDownloadSettings = false }
+            )
+        }
+
         AnimatedVisibility(
             visible = showPlayer && player.hasTrack,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -637,7 +783,7 @@ fun MusicApp(
                 },
                 onDownload = {
                     currentTrack?.let {
-                        viewModel.startDownload(context, it, ::showDownloadFeedback)
+                        requestDownload(PendingDownload.SingleTrack(it))
                     }
                 },
                 onSleep = { showSleepSheet = true },
@@ -725,7 +871,7 @@ fun MusicApp(
             onAddToPlaylist = { addToPlaylistIds = listOf(track.id) },
             onToggleFavorite = { viewModel.toggleFavorite(track) },
             onDownload = {
-                viewModel.startDownload(context, track, ::showDownloadFeedback)
+                requestDownload(PendingDownload.SingleTrack(track))
             },
             onCancelDownload = { viewModel.cancelDownload(context, track) },
             onRemoveFromPlaylist = {
@@ -762,15 +908,7 @@ fun MusicApp(
                 viewModel.closeSongList()
             },
             onDownload = { indices ->
-                viewModel.downloadSongList(context, indices) { queued ->
-                    toast(
-                        if (queued > 0) {
-                            context.getString(R.string.pm_feedback_list_download_queued, queued)
-                        } else {
-                            context.getString(R.string.pm_feedback_list_download_none)
-                        }
-                    )
-                }
+                requestDownload(PendingDownload.SongList(indices))
             },
             onDeleteDownloads = { indices ->
                 viewModel.deleteSongListDownloads(context, indices) { deleted ->
@@ -797,7 +935,7 @@ fun MusicApp(
             onDismiss = { showDownloadsSheet = false },
             onCancel = { track -> viewModel.cancelDownload(context, track) },
             onRetry = { track ->
-                viewModel.startDownload(context, track, ::showDownloadFeedback)
+                requestDownload(PendingDownload.SingleTrack(track))
             },
             onPlay = { track ->
                 viewModel.playTracks(context, listOf(track))

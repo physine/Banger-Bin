@@ -456,7 +456,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadSearchSong(
         context: Context,
         song: SearchSong,
-        onFeedback: ((DownloadFeedback) -> Unit)? = null
+        onFeedback: ((DownloadFeedback) -> Unit)? = null,
+        treeUri: String? = null
     ) {
         scope.launch {
             val track = repository.ensureStreamTrack(
@@ -467,7 +468,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 durationMs = song.durationMs,
                 thumbnailUrl = song.thumbnailUrl
             )
-            startDownload(context, track, onFeedback)
+            startDownload(context, track, onFeedback, treeUri = treeUri)
         }
     }
 
@@ -593,11 +594,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Queues every picked song that is neither downloaded nor already in the download list. */
-    fun downloadSongList(context: Context, indices: List<Int>, onQueued: (Int) -> Unit) {
+    /**
+     * Queues every picked song that is neither downloaded nor already in the download list.
+     * A linked playlist's title is passed as the playlist context so `{playlist}` templates and
+     * per-playlist-name rules work; [treeUri] is the batch folder picked once by the UI.
+     */
+    fun downloadSongList(
+        context: Context,
+        indices: List<Int>,
+        onQueued: (Int) -> Unit,
+        treeUri: String? = null
+    ) {
         val songs = songListPick(indices)
         if (songs.isEmpty()) {
             return
+        }
+        val listing = _songList.value
+        val playlistName = listing?.title?.takeIf {
+            listing.kind == SongListKind.PLAYLIST && it.isNotBlank()
         }
         scope.launch {
             val pending = ensurePartTracks(songs).filter { track ->
@@ -608,7 +622,46 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             pending.forEach { track ->
                 repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
-                AudioDownloadWorker.enqueue(context, track.id)
+                AudioDownloadWorker.enqueue(
+                    context = context,
+                    trackId = track.id,
+                    treeUri = treeUri,
+                    playlistName = playlistName
+                )
+            }
+            onQueued(pending.size)
+        }
+    }
+
+    /**
+     * Queues the remote songs of a user playlist as one batch. Every worker gets the same
+     * playlist context (id + name) and the same optional SAF batch folder, so the configured
+     * playlist rule, channel rule or audio template resolves consistently for the batch.
+     */
+    fun downloadPlaylistTracks(
+        context: Context,
+        tracks: List<TrackEntity>,
+        playlistId: Long?,
+        playlistName: String?,
+        treeUri: String? = null,
+        onQueued: (Int) -> Unit
+    ) {
+        scope.launch {
+            val pending = tracks.filter { track ->
+                track.remoteUrl != null &&
+                    !repository.hasLocalSource(track) &&
+                    track.downloadState != DOWNLOADING &&
+                    track.downloadState != DOWNLOAD_QUEUED
+            }
+            pending.forEach { track ->
+                repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
+                AudioDownloadWorker.enqueue(
+                    context = context,
+                    trackId = track.id,
+                    treeUri = treeUri,
+                    playlistId = playlistId,
+                    playlistName = playlistName
+                )
             }
             onQueued(pending.size)
         }
@@ -795,7 +848,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun startDownload(
         context: Context,
         track: TrackEntity,
-        onFeedback: ((DownloadFeedback) -> Unit)? = null
+        onFeedback: ((DownloadFeedback) -> Unit)? = null,
+        treeUri: String? = null
     ) {
         if (track.remoteUrl == null) {
             onFeedback?.invoke(DownloadFeedback.NO_SOURCE)
@@ -811,7 +865,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         scope.launch {
             repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
-            AudioDownloadWorker.enqueue(context, track.id)
+            AudioDownloadWorker.enqueue(context, track.id, treeUri = treeUri)
             onFeedback?.invoke(DownloadFeedback.STARTED)
         }
     }

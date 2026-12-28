@@ -114,14 +114,15 @@ interface TrackDao {
     @Query(
         "UPDATE music_tracks SET downloadState = 3, downloadProgress = 100, " +
             "downloadError = NULL, mediaUri = :path, fileSize = :size, mimeType = :mime, " +
-            "artworkUri = COALESCE(:artwork, artworkUri) WHERE id = :id"
+            "bitrateBps = :bitrateBps, artworkUri = COALESCE(:artwork, artworkUri) WHERE id = :id"
     )
     suspend fun completeDownload(
         id: Long,
         path: String,
         size: Long,
         mime: String?,
-        artwork: String?
+        artwork: String?,
+        bitrateBps: Int
     )
 
     @Query("SELECT id FROM music_tracks")

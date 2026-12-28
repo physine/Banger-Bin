@@ -13,6 +13,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.quality.AudioCodec
 import org.schabi.newpipe.music.quality.AudioQuality
 import org.schabi.newpipe.music.quality.StreamQualityMapper
 import org.schabi.newpipe.player.helper.PlayerDataSource
@@ -39,7 +40,9 @@ data class DownloadableStream(
     val headers: Map<String, String>,
     val isHls: Boolean = false,
     /** Set when the audio is only reachable through a YouTube SABR session. */
-    val sabrStream: AudioStream? = null
+    val sabrStream: AudioStream? = null,
+    /** Bitrate of the selected audio stream in bits per second; 0 for muxed fallbacks. */
+    val bitrateBps: Int = 0
 )
 
 /**
@@ -117,7 +120,8 @@ class AudioStreamResolver(context: Context) {
                 suffix = audio.format?.suffix ?: "m4a",
                 mimeType = audio.format?.mimeType ?: "audio/mp4",
                 needsAudioExtraction = false,
-                headers = headers
+                headers = headers,
+                bitrateBps = bitrateOf(audio)
             )
         }
 
@@ -138,7 +142,8 @@ class AudioStreamResolver(context: Context) {
                 mimeType = hls.format?.mimeType ?: "audio/mp4",
                 needsAudioExtraction = false,
                 headers = headers,
-                isHls = true
+                isHls = true,
+                bitrateBps = bitrateOf(hls)
             )
         }
 
@@ -157,7 +162,8 @@ class AudioStreamResolver(context: Context) {
                 mimeType = sabr.format?.mimeType ?: "audio/mp4",
                 needsAudioExtraction = false,
                 headers = emptyMap(),
-                sabrStream = sabr
+                sabrStream = sabr,
+                bitrateBps = bitrateOf(sabr)
             )
         }
 
@@ -175,7 +181,8 @@ class AudioStreamResolver(context: Context) {
                     suffix = "m4a",
                     mimeType = "audio/mp4",
                     needsAudioExtraction = false,
-                    headers = headers
+                    headers = headers,
+                    bitrateBps = bitrateOf(dashAudio)
                 )
             }
         }
@@ -198,23 +205,43 @@ class AudioStreamResolver(context: Context) {
             suffix = if (sourceSuffix == "webm") "webm" else "m4a",
             mimeType = if (sourceSuffix == "webm") "audio/webm" else "audio/mp4",
             needsAudioExtraction = true,
-            headers = headers
+            headers = headers,
+            bitrateBps = 0
         )
     }
+
+    private fun bitrateOf(stream: AudioStream): Int =
+        maxOf(stream.bitrate, stream.averageBitrate).coerceAtLeast(0)
 
     private fun chooseByQuality(streams: List<AudioStream>, quality: String): AudioStream? {
         if (streams.isEmpty()) {
             return null
         }
-        val sorted = streams.sortedByDescending { stream ->
-            maxOf(stream.bitrate, stream.averageBitrate)
-        }
+        // Bitrate decides first. On equal bitrate prefer Opus over AAC over Vorbis/MP3, so a
+        // YouTube-only download never picks itag 140 AAC over itag 251 Opus just by list order.
+        val sorted = streams.sortedWith(
+            compareByDescending<AudioStream> { bitrateOf(it) }
+                .thenByDescending { codecRank(it) }
+        )
         return when (quality) {
             "low" -> sorted.last()
             "medium" -> sorted.minByOrNull {
-                kotlin.math.abs(maxOf(it.bitrate, it.averageBitrate) - 128_000)
+                kotlin.math.abs(bitrateOf(it) - 128_000)
             }
             else -> sorted.first()
+        }
+    }
+
+    private fun codecRank(stream: AudioStream): Int {
+        val codec = AudioCodec.fromCodecName(stream.codec)
+            ?: StreamQualityMapper.codecOf(stream.format)
+        return when (codec) {
+            AudioCodec.FLAC, AudioCodec.WAV, AudioCodec.ALAC -> 5
+            AudioCodec.OPUS -> 4
+            AudioCodec.AAC -> 3
+            AudioCodec.VORBIS -> 2
+            AudioCodec.MP3 -> 1
+            null -> 0
         }
     }
 
