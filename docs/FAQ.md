@@ -43,30 +43,46 @@ PipeMusic from battery optimisation in the system settings.
 Media buttons require an active media session. Start playback once after installing the app, and
 grant the notification permission on Android 13 and above.
 
-## Downloads and imports
+## Downloads and local folders
 
 ### A download fails
 
-Common causes: the service does not expose a downloadable audio stream, the URL expired, or the
-request was rate limited. Retry from the downloads sheet. HLS-only sources are handled through
-FFmpeg when possible.
+Common causes: the service does not expose a downloadable audio stream, the URL expired, the
+request was rate limited, or the chosen SAF folder no longer allows writes. Retry from the
+downloads sheet or pick the folder again in **Profile → Download paths**. HLS-only sources are
+handled through FFmpeg when possible. Audio is remuxed or extracted with stream copy, never
+re-encoded.
 
-### My imported files disappeared
+### Where are downloads saved?
 
-Imported and downloaded files are stored in app-private storage and are removed when the app is
-uninstalled, or when you clear them from **Profile > Storage**. Back up anything important.
+By default under the app-private `files/music` directory, using the audio template in
+**Profile → Download paths** (default `{source}/{artist}/{album}/{title}`). Per-playlist and
+per-channel rules can override the template. With **Ask where to download** enabled, the app asks
+once for a single song and once for a whole playlist/batch, then writes into the selected SAF
+folder. App-private downloads are removed when the app is uninstalled or cleared; files in a
+folder you picked stay there.
 
-### Import is slow on a large folder
+### My local files disappeared
 
-Scanning is recursive and copies are streamed in 64 KB buffers. Very large folders take time; keep
-the app in the foreground until the progress completes, or cancel and import smaller subfolders.
+In-place local files are not copied into app storage and are never deleted when you remove their
+library rows. A file that was moved or deleted outside the app is marked **File unavailable** after
+its folder is rescanned; restore it and rescan to make it playable again. Only app-private
+downloads and cached artwork are removed on uninstall. Local in-place folders keep their files,
+and the audio remains in your own storage.
+
+### Adding a local folder is slow
+
+Scanning is recursive and reads metadata and embedded artwork for each audio document; nothing is
+copied. Very large folders take time; keep the app in the foreground until the progress completes,
+or cancel and add smaller subfolders. Use **Library → Folders → Rescan** to pick up changes.
 
 ## Appearance
 
 ### The theme resets after a restart
 
-Preferences are stored in DataStore. If they reset, the app data was cleared or the device blocked
-writes. Reapply the theme once; it should then persist.
+Preferences are stored in the app's private SharedPreferences. If they reset, the app data was
+cleared or the device blocked writes. Reapply the theme once; it should then persist. New installs
+start in the dark theme; light, system and AMOLED remain available in the theme settings.
 
 ### Dynamic colour is not available
 

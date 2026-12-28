@@ -17,12 +17,17 @@ entry point. The music implementation lives in its own package:
 ```text
 PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 ├── data/        # Room database, DAOs, repository, preferences, locale, account manager
-├── local/       # folder scanning, metadata reading, import worker
-├── playback/    # queue, player service, controller, UI state
+├── download/    # path templates, playlist/channel rules, app-private and SAF destinations
+├── local/       # in-place SAF scanning, metadata reading, folder tree, scan worker
+├── playback/    # queue, player service, controller, UI state, local quality detection
+├── quality/     # source/codec/bitrate model and source-priority resolver
 ├── stream/      # search, audio stream resolution, download worker
 ├── sync/        # GitHub playlist sync: format, three-way merge, engine, GitHub client
 └── ui/          # Compose theme, screens, components, view model
 ```
+
+The Phase 1 work packages, the pre-Phase 1 gap analysis and the migration notes are recorded in
+[PHASE1_ARCHITECTURE.md](PHASE1_ARCHITECTURE.md) and [PHASE1_REPORT.md](PHASE1_REPORT.md).
 
 ## Dependency graph
 
@@ -30,37 +35,46 @@ PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 flowchart LR
   UI[Compose UI and MusicViewModel] --> REPO[MusicRepository]
   UI --> CTRL[MusicPlayerController]
-  REPO --> DB[(Room music.db)]
-  REPO --> PREF[(DataStore preferences)]
+  REPO --> DB[(Room pipemusic.db v2)]
+  REPO --> PREF[(SharedPreferences)]
   REPO --> IMPORT[LocalImportWorker]
   REPO --> DL[AudioDownloadWorker]
+  IMPORT --> SCAN[FolderScanner and folder tree]
   CTRL --> SVC[MusicPlayerService]
   SVC --> EXO[ExoPlayer]
   SVC --> SESSION[MediaSession and notification]
+  SVC --> QUAL[quality model and templates]
   DL --> EXT[PipeMusicExtractor]
+  DL --> QUAL
   SVC --> EXT
   EXT --> NET[Supported services]
 ```
 
 ## Data layer
 
-`MusicDatabase` is a standalone Room database (`music.db`) that is intentionally separate from the
-legacy NewPipe database. This avoids migrations against upstream entities at the cost of a small
-amount of duplicated metadata.
+`MusicDatabase` is a standalone Room database (`pipemusic.db`, schema exported under
+`PipeMusicClient/app/schemas/`) that is intentionally separate from the legacy NewPipe database.
+This avoids migrations against upstream entities at the cost of a small amount of duplicated
+metadata. It is currently at version 2; `MIGRATION_1_2` adds the in-place scan fields and the
+local-folder table without touching legacy entities.
 
 Entities:
 
 | Entity | Purpose |
 | --- | --- |
-| `Track` | A song: source metadata, local file path, download state, favourite flag, play count |
+| `Track` | A song: source metadata, local file path or SAF document URI, download state, folder/root path, bitrate, missing flag, favourite flag, play count |
+| `LocalFolder` | A persisted SAF tree root that was scanned in place |
 | `Playlist` | A user playlist |
 | `PlaylistTrack` | Ordered join table between playlists and tracks |
 | `PlayHistory` | Recently played entries |
 | `SearchHistory` | Recent queries |
 
 `MusicRepository` is the single entry point for library, playlist, favourite, history and download
-state queries. `MusicPreferences` stores theme, audio quality, repeat mode, shuffle and the last
-queue snapshot in DataStore.
+state queries. Local tracks keep their playlist/favourite/statistics row when a rescan marks the
+document missing; a later rescan restores it. `MusicPreferences` is `SharedPreferences`-backed and
+stores theme, audio quality, source priority/overrides, repeat mode, shuffle, download templates,
+download rules and the last queue snapshot. Secrets use `MusicAccountManager` / `SecureTokenStore`,
+not preferences.
 
 ## Playback
 
@@ -73,6 +87,14 @@ queue snapshot in DataStore.
   playback position is throttled to roughly 500 ms so that the root layout does not recompose on
   every frame.
 - The queue is persisted; after a service restart the queue is restored in a paused state.
+- Local playback goes through a URI (app-private file, in-place SAF document or a download saved in
+  a user-picked tree). Local rows whose document is missing show an error instead of falling back
+  to a remote URL. A local file that is no longer available is reported until its folder is
+  rescanned.
+- `PlayerUiState.audioQuality` carries the source, codec and bitrate of the audio actually selected
+  for the current track. Remote value mirrors `AudioPlaybackResolver`'s filter/selection pipeline;
+  local value is read from the document's MIME type with `MediaExtractor` and the stored bitrate.
+  The full player and compact mini-player render it as a `source · codec · bitrate/lossless` badge.
 
 ## Search and streaming
 
@@ -82,22 +104,49 @@ Pasted links are resolved with the service-by-URL lookup before extraction.
 
 `AudioStreamResolver` selects the highest bitrate audio stream. When a service only offers a muxed
 stream, the track is played as audio and, for downloads, the audio track is extracted with FFmpeg.
-Expired URLs are re-resolved once, preserving the playback position.
+Expired URLs are re-resolved once, preserving the playback position. When bitrates are equal the
+download choice prefers Opus over AAC over Vorbis/MP3, so a YouTube-only download takes Opus when
+available.
 
-## Downloads and local import
+The `quality` package is the source-priority skeleton: `PlaybackSource` defines the suggested
+order (local, Bandcamp, SoundCloud, Deezer, YouTube, BiliBili, Niconico, PeerTube, media.ccc.de,
+other) and `SourcePriorityResolver` is a pure selector over available `SourceCandidate`s with
+lossless/bitrate/codec tie-breaks and per-track/per-playlist overrides. `MusicPreferences` stores
+the user's order and override hooks. Playback currently describes the selected stream of the
+track's own source; cross-source fan-out search is the next step and is documented in the Phase 1
+report.
+
+## Downloads and local library
 
 Both are WorkManager foreground workers so they survive leaving the screen:
 
-- `AudioDownloadWorker` re-resolves the URL inside the worker, writes to a temporary file and
-  atomically renames it on success. Status and progress are written to the `Track` row, so the UI
-  simply observes Room.
-- `LocalImportWorker` scans a document tree granted through the storage access framework, copies
-  audio files into the private `files/music` directory, extracts metadata and embedded artwork
-  with `MediaMetadataRetriever`, de-duplicates by source URI and reports progress, cancellation
-  and a failure summary.
+- `AudioDownloadWorker` re-resolves inside the worker and stages the finished bytes in an
+  app-private `.staging/<trackId>` directory. It then commits without re-encoding either into
+  `files/music` (using the configured audio template and per-playlist/channel rule) or into a
+  user-picked SAF tree (`{source}/{artist}/{album}/{title}` by default). The selected stream suffix
+  is preserved; FFmpeg is used only to extract/remux with `-c:a copy`. Status including final
+  path/URI, size and bitrate is written to the `Track` row, so the UI observes Room. Retry,
+  cancel and duplicate suppression are handled by WorkManager + the row state.
+- `LocalImportWorker` scans a SAF tree with `FolderScanner` and indexes audio documents in place.
+  Nothing is copied: the document URI is stored in `mediaUri`, metadata and embedded artwork are
+  read through `MediaMetadataRetriever.setDataSource(context, uri)`, and only the artwork thumbnail
+  is written to the app-private artwork directory. Tree roots live in `music_local_folders`.
+  Rescans skip unchanged files by size/mtime, update changed metadata, convert old app-private
+  copies to the in-place document, and mark files not seen in a complete scan as missing. Library
+  shows the stored folder hierarchy (built by the pure `LocalFolderTree`) with per-root rescan and
+  folder play actions.
+- `deleteOwnedFile` still deletes only app-owned music/artwork paths. Rows for user-owned in-place
+  local documents are forgotten without deleting the files; downloads written into a user-picked
+  SAF tree are removed through the persisted tree grant.
 
-All files stay inside the app-private `music` and `artwork` directories, and delete operations
-validate canonical paths.
+Download templates (`download/DownloadPathTemplate`) support `{source}`, `{artist}`, `{album}`,
+`{title}`, `{playlist}` and `{channel}`, sanitise every segment (illegal characters, reserved
+Windows names, trailing dots, length, traversal), add ` (2)`, ` (3)` collision suffixes and fall
+back to the default on an invalid stored template. `DownloadRuleResolver` applies playlist-id,
+playlist-name and channel rules before the global audio template. Audio and video templates are
+separate settings (video is reserved until video downloads exist). "Ask where to download" prompts
+once per single download and once per batch/playlist; batch workers all receive the same tree URI
+and playlist context.
 
 ## GitHub sync
 
@@ -127,11 +176,20 @@ engine and client (MockWebServer); `GitHubLiveSyncTest` runs against the real AP
 
 A single `MusicMainActivity` hosts the Compose tree. Navigation uses a sealed route with a back
 stack and `BackHandler` instead of Navigation Compose. Screens: Home, Search, Library, Playlists,
-Playlist detail and Profile, plus a persistent mini player and a full-screen player overlay.
+Playlist detail, Profile, download-path settings, sync and theme settings, plus a persistent mini
+player and a full-screen player overlay.
+
+The shell is dark-first (new installs default to the dark mode; light/system remain selectable)
+and edge-to-edge. The bottom navigation is a full-width docked surface with a small active-icon
+pill, Home/Search/Library/Playlists/Profile tabs, and a navigation-bar inset inside the bar. The
+mini-player is a rounded card directly above it (animated in/out) and exposes artwork, title,
+artist, codec/bitrate badge, progress, play/pause and next. It is hidden under the full-screen
+player overlay.
 
 `MusicTheme` and `ColorSchemeFactory` provide eight preset seed colours, a custom HSV picker,
 light/dark/system/AMOLED modes, Android 12+ dynamic colour and optional artwork-based tinting.
-Colour schemes are cached per seed and mode.
+Colour schemes are cached per seed and mode. No Spotify assets, logos or trademarks are used; only
+generic dark-music-app layout patterns (dark surfaces, docked nav, mini-player, cards) are followed.
 
 ## Entry point isolation
 

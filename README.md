@@ -38,18 +38,28 @@ English is the primary language of this repository. A Chinese companion document
 
 ### What changed in PipeMusic
 
-- A new single-activity Jetpack Compose interface: Discover, Search, Library, Playlists and
-  Profile, plus a mini player and a full-screen player.
+- A new single-activity Jetpack Compose interface: Home, Search, Library, Playlists and
+  Profile, with a docked mini player and a full-screen player. The shell is dark-first and
+  edge-to-edge.
 - An audio-only `MusicPlayerService` built on ExoPlayer 2.18.7 and `MediaSessionCompat`.
-- A separate Room database for tracks, playlists, play history and search history.
-- Local folder import with recursive SAF scanning, private-directory copies, metadata and
-  embedded artwork extraction, progress, cancellation and deduplication.
+- A separate Room database for tracks, local folder roots, playlists, play history and search
+  history (v2, with an explicit v1→v2 migration).
+- In-place local library scanning: user-selected SAF folders are indexed recursively without
+  copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
+  updates and missing-file handling are included.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Eight preset themes, custom accent color, light/dark/system/AMOLED modes, Android 12+ dynamic
   color, artwork tinting and persistent preferences.
 - Background playback, media notification, lock-screen controls, headset controls and a sleep
   timer.
+- A visible source/quality badge for the selected stream (source, codec, bitrate/lossless) and a
+  configurable source-priority skeleton (per-track/per-playlist override hooks are stored for the
+  follow-up cross-source resolver).
+- Configurable download path templates, per-playlist and per-channel folder rules, optional
+  “ask where to download”, and collision-safe placement into app storage or a user-picked SAF tree.
+- Unit-tested pure logic for playlist ordering, the player queue, local folder trees, download
+  templates/rules and the source-priority resolver.
 
 ## Download
 
@@ -64,24 +74,32 @@ same source tree and install as a separate app (`.debug` application ID).
 - Search across the services supported by PipeMusicExtractor, including YouTube, SoundCloud,
   Bandcamp, BiliBili, Niconico, PeerTube and media.ccc.de.
 - Stream search results directly and add them to the playback queue.
-- Download audio into the app-private library where the source exposes a downloadable audio
-  stream. HLS-only sources are handled through FFmpeg when possible.
-- Import an entire local folder: files are copied into the app-private `music` directory so they
-  remain available without external storage permissions.
+- Download audio where the source exposes a downloadable audio stream. Files are staged and then
+  placed into the app library using the configured folder template, or into a folder you pick.
+  HLS-only sources are handled through FFmpeg when possible; audio is not re-encoded.
+- Add an entire local folder: its audio files are indexed where they are through the Storage
+  Access Framework and can be browsed as a folder tree, with rescans and missing-file markers.
+  Local files are never copied into app storage and are not deleted when you remove their library
+  rows.
+- See the source and codec/bitrate badge on the player; choose the source priority order in
+  Profile and edit audio/video folder templates, playlist rules and channel rules in
+  Profile → Download paths.
 - Create, rename and delete playlists; add, remove and reorder tracks.
 - Favorite tracks and browse listening history.
 - Control playback from the notification, lock screen or a wired/Bluetooth headset.
 
 ## Screenshots
 
-| Discover | Search |
+| Home | Search |
 | :---: | :---: |
-| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Discover screen with greeting, search entry, continue listening card and service shortcuts">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
+| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with greeting, search entry, continue listening card and service shortcuts">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
 | **Library** | **Appearance** |
-| [<img src="docs/images/screenshots/03-library.png" width="300" alt="Library screen with song count, duration, storage, folder import and filters">](docs/images/screenshots/03-library.png) | [<img src="docs/images/screenshots/04-theme.png" width="300" alt="Theme screen with preset themes, custom accent color picker and appearance modes">](docs/images/screenshots/04-theme.png) |
+| [<img src="docs/images/screenshots/03-library.png" width="300" alt="Library screen with song count, duration, storage, folder scanning and filters">](docs/images/screenshots/03-library.png) | [<img src="docs/images/screenshots/04-theme.png" width="300" alt="Theme screen with preset themes, custom accent color picker and appearance modes">](docs/images/screenshots/04-theme.png) |
 
 Screenshots are captured on a phone running the debug build. The status bar and gesture bar are
-cropped; nothing else is retouched, so colours and layout match the current source tree.
+cropped. The screenshots above predate the Phase 1 dark-first docked shell, folder tree, quality
+badge and download-path settings, so those new controls are described in text rather than shown
+here. See [docs/PHASE1_REPORT.md](docs/PHASE1_REPORT.md) for the current shell and feature details.
 
 ## Project layout
 
@@ -187,8 +205,10 @@ Run the unit tests and lint:
 
 - Some services require login, cookies, a residential IP address or bot verification. Playback
   and download availability can therefore vary by network and region.
-- Downloads are saved in the app's private storage. Uninstalling the app removes them; back up
-  your files if needed.
+- By default downloads are saved in the app's private storage and are removed when the app is
+  uninstalled. If “Ask where to download” is enabled, files are written into the folder you pick
+  and remain there independently of the app. Local in-place library files always remain owned by
+  you.
 - The application is delivered as a debug APK from source; it is not an official PipePipe or
   NewPipe release.
 
