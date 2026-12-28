@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -675,19 +676,32 @@ fun MusicApp(
                 }
 
                 if (!showPlayer) {
-                    Column(
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(horizontal = 14.dp)
-                    ) {
-                        if (player.hasTrack) {
-                            MiniPlayer(
-                                state = player,
-                                onOpen = { showPlayer = true },
-                                onToggle = { MusicPlayerController.toggle(context) },
-                                onNext = { MusicPlayerController.next(context) }
-                            )
-                            Spacer(Modifier.height(8.dp))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        AnimatedVisibility(
+                            visible = player.hasTrack,
+                            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (detailId != null) {
+                                            Modifier.navigationBarsPadding()
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(horizontal = 12.dp)
+                                    .padding(top = 6.dp, bottom = 4.dp)
+                            ) {
+                                MiniPlayer(
+                                    state = player,
+                                    onOpen = { showPlayer = true },
+                                    onToggle = { MusicPlayerController.toggle(context) },
+                                    onNext = { MusicPlayerController.next(context) }
+                                )
+                            }
                         }
                         if (detailId == null) {
                             MusicBottomBar(
@@ -698,7 +712,6 @@ fun MusicApp(
                                 }
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
@@ -809,7 +822,15 @@ fun MusicApp(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = if (showPlayer) 20.dp else 92.dp)
+                .padding(
+                    bottom = when {
+                        showPlayer -> 20.dp
+                        detailId != null && player.hasTrack -> 78.dp
+                        detailId != null -> 16.dp
+                        player.hasTrack -> 140.dp
+                        else -> 78.dp
+                    }
+                )
         )
     }
 

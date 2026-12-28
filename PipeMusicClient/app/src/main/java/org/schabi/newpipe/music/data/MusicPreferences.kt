@@ -16,8 +16,8 @@ import org.schabi.newpipe.music.quality.SourcePriorityResolver
 data class ThemeConfig(
     val presetId: String = "ocean",
     val customSeed: Int? = null,
-    /** 0 = follow system, 1 = light, 2 = dark. */
-    val darkMode: Int = 0,
+    /** 0 = follow system, 1 = light, 2 = dark. The music shell is dark-first. */
+    val darkMode: Int = 2,
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
     val artworkTint: Boolean = true
@@ -143,7 +143,7 @@ class MusicPreferences(context: Context) {
         } else {
             null
         },
-        darkMode = prefs.getInt(KEY_DARK_MODE, 0),
+        darkMode = prefs.getInt(KEY_DARK_MODE, 2),
         amoled = prefs.getBoolean(KEY_AMOLED, false),
         dynamicColor = prefs.getBoolean(KEY_DYNAMIC, false),
         artworkTint = prefs.getBoolean(KEY_ARTWORK_TINT, true)

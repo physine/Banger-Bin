@@ -64,11 +64,11 @@
     <string name="pm_downloaded_summary">%1$d downloaded · %2$s</string>
     <string name="pm_playlist_summary">%1$d songs · %2$s</string>
 
-    <string name="pm_tab_discover">Discover</string>
+    <string name="pm_tab_discover">Home</string>
     <string name="pm_tab_search">Search</string>
     <string name="pm_tab_library">Library</string>
     <string name="pm_tab_playlists">Playlists</string>
-    <string name="pm_tab_profile">Me</string>
+    <string name="pm_tab_profile">Profile</string>
 
     <!-- Home -->
     <string name="pm_greeting_morning">Good morning, let music wake up the day</string>
@@ -163,7 +163,7 @@
     <string name="pm_add_songs_batch_hint">Tap songs to select several and add them at once</string>
 
     <!-- Profile and settings -->
-    <string name="pm_profile_title">Me</string>
+    <string name="pm_profile_title">Profile</string>
     <string name="pm_profile_subtitle">Make this music space yours</string>
     <string name="pm_theme_title">Theme</string>
     <string name="pm_theme_custom_color">Custom accent</string>

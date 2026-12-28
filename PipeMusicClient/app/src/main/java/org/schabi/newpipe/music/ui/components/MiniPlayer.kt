@@ -1,5 +1,6 @@
 package org.schabi.newpipe.music.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -56,12 +57,13 @@ fun MiniPlayer(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onOpen() },
-        color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
-        shape = RoundedCornerShape(24.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp
+        color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
     ) {
         Column {
             Box(
@@ -82,16 +84,16 @@ fun MiniPlayer(
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Artwork(
                     source = track.artworkUri ?: track.thumbnailUrl,
-                    size = 46.dp,
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    size = 44.dp,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(12.dp)
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
@@ -132,7 +134,7 @@ fun MiniPlayer(
                         }
                     }
                 }
-                IconButton(onClick = onToggle, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (state.isPlaying) {
                             Icons.Rounded.Pause
@@ -146,7 +148,7 @@ fun MiniPlayer(
                         tint = colors.onSurface
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.pm_action_next),
