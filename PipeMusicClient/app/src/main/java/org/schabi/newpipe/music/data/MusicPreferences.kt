@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.R
+import org.schabi.newpipe.music.quality.PlaybackSource
+import org.schabi.newpipe.music.quality.SourcePriorityResolver
 
 data class ThemeConfig(
     val presetId: String = "ocean",
@@ -56,6 +58,10 @@ class MusicPreferences(context: Context) {
     private val _theme = MutableStateFlow(readTheme())
     val theme: StateFlow<ThemeConfig> = _theme.asStateFlow()
 
+    private val _sourcePriority = MutableStateFlow(readSourcePriority())
+    /** User order for cross-source selection; always contains every [PlaybackSource]. */
+    val sourcePriority: StateFlow<List<PlaybackSource>> = _sourcePriority.asStateFlow()
+
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_QUALITY, "high") ?: "high")
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
 
@@ -66,6 +72,45 @@ class MusicPreferences(context: Context) {
         prefs.getString(KEY_LANGUAGE, MusicLocale.SYSTEM) ?: MusicLocale.SYSTEM
     )
     val language: StateFlow<String> = _language.asStateFlow()
+
+    private fun readSourcePriority(): List<PlaybackSource> =
+        SourcePriorityResolver.parsePreference(prefs.getString(KEY_SOURCE_PRIORITY, null))
+
+    fun setSourcePriority(priority: List<PlaybackSource>) {
+        val normalized = SourcePriorityResolver.normalize(priority)
+        prefs.edit()
+            .putString(KEY_SOURCE_PRIORITY, SourcePriorityResolver.serializePreference(normalized))
+            .apply()
+        _sourcePriority.value = normalized
+    }
+
+    /**
+     * Optional per-track or per-playlist source override, stored as `track:<id>` or
+     * `playlist:<id>`. A null source clears the override. Playback works without an override and
+     * falls back to the configured priority when the overridden source has no candidate.
+     */
+    fun sourceOverride(key: String): PlaybackSource? =
+        PlaybackSource.fromKey(prefs.getString(KEY_SOURCE_OVERRIDE_PREFIX + key, null))
+
+    fun setSourceOverride(key: String, source: PlaybackSource?) {
+        val editor = prefs.edit()
+        if (source == null) {
+            editor.remove(KEY_SOURCE_OVERRIDE_PREFIX + key).apply()
+        } else {
+            editor.putString(KEY_SOURCE_OVERRIDE_PREFIX + key, source.key).apply()
+        }
+    }
+
+    fun trackSourceOverride(trackId: Long): PlaybackSource? = sourceOverride("track:$trackId")
+
+    fun setTrackSourceOverride(trackId: Long, source: PlaybackSource?) =
+        setSourceOverride("track:$trackId", source)
+
+    fun playlistSourceOverride(playlistId: Long): PlaybackSource? =
+        sourceOverride("playlist:$playlistId")
+
+    fun setPlaylistSourceOverride(playlistId: Long, source: PlaybackSource?) =
+        setSourceOverride("playlist:$playlistId", source)
 
     private fun readTheme(): ThemeConfig = ThemeConfig(
         presetId = prefs.getString(KEY_PRESET, "ocean") ?: "ocean",
@@ -186,6 +231,8 @@ class MusicPreferences(context: Context) {
 
     private companion object {
         const val KEY_PRESET = "theme_preset"
+        const val KEY_SOURCE_PRIORITY = "source_priority"
+        const val KEY_SOURCE_OVERRIDE_PREFIX = "source_override_"
         const val KEY_CUSTOM_SEED = "theme_custom_seed"
         const val KEY_HAS_CUSTOM_SEED = "theme_has_custom_seed"
         const val KEY_DARK_MODE = "theme_dark_mode"

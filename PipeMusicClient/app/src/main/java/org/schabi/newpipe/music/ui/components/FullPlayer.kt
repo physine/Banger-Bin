@@ -271,6 +271,11 @@ fun FullPlayer(
                 }
             }
 
+            if (state.audioQuality != null) {
+                Spacer(Modifier.height(8.dp))
+                QualityBadge(quality = state.audioQuality)
+            }
+
             if (partLabel != null && onParts != null) {
                 Spacer(Modifier.height(8.dp))
                 PartsChip(label = partLabel, onClick = onParts)

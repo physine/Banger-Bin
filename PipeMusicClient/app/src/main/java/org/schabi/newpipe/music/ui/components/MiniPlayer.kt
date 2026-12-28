@@ -100,22 +100,37 @@ fun MiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = when {
-                            state.isResolving -> stringResource(R.string.pm_resolving_audio)
-                            state.error != null -> state.error
-                                ?: stringResource(R.string.pm_playback_failed_open)
-                            else -> track.artist
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.error != null) {
-                            colors.error
-                        } else {
-                            colors.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (state.isResolving || state.error != null) {
+                        Text(
+                            text = when {
+                                state.isResolving -> stringResource(R.string.pm_resolving_audio)
+                                else -> state.error
+                                    ?: stringResource(R.string.pm_playback_failed_open)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (state.error != null) colors.error else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = track.artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (state.audioQuality != null) {
+                                Spacer(Modifier.width(6.dp))
+                                QualityBadge(
+                                    quality = state.audioQuality,
+                                    compact = true
+                                )
+                            }
+                        }
+                    }
                 }
                 IconButton(onClick = onToggle, modifier = Modifier.size(42.dp)) {
                     Icon(

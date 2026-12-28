@@ -2,6 +2,8 @@ package org.schabi.newpipe.music.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ViewList
@@ -41,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -68,8 +74,10 @@ import org.schabi.newpipe.music.data.MusicLocale
 import org.schabi.newpipe.music.data.ThemeConfig
 import org.schabi.newpipe.music.data.ThemePresets
 import org.schabi.newpipe.music.data.db.LibraryStats
+import org.schabi.newpipe.music.quality.PlaybackSource
 import org.schabi.newpipe.music.sync.GitHubSyncState
 import org.schabi.newpipe.music.ui.components.GlassCard
+import org.schabi.newpipe.music.ui.components.sourceLabelRes
 import org.schabi.newpipe.music.ui.formatBytes
 import org.schabi.newpipe.music.ui.formatTotalDuration
 
@@ -80,6 +88,8 @@ fun ProfileScreen(
     downloadsCount: Int,
     themeConfig: ThemeConfig,
     downloadQuality: String,
+    sourcePriority: List<PlaybackSource>,
+    onSourcePriorityChange: (List<PlaybackSource>) -> Unit,
     language: String,
     accountState: MusicAccountState,
     activeDownloads: Int,
@@ -106,6 +116,7 @@ fun ProfileScreen(
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     var qualityDialog by remember { mutableStateOf(false) }
+    var sourcePriorityDialog by remember { mutableStateOf(false) }
     var clearHistoryDialog by remember { mutableStateOf(false) }
     var deleteAllDialog by remember { mutableStateOf(false) }
     var platformsDialog by remember { mutableStateOf(false) }
@@ -124,6 +135,7 @@ fun ProfileScreen(
         "medium" -> stringResource(R.string.pm_quality_medium)
         else -> stringResource(R.string.pm_quality_high)
     }
+    val sourcePriorityLabel = sourcePrioritySummary(sourcePriority)
     val themeLabel = if (themeConfig.customSeed != null) {
         stringResource(R.string.pm_theme_custom_color)
     } else {
@@ -318,6 +330,12 @@ fun ProfileScreen(
                     title = stringResource(R.string.pm_download_quality),
                     subtitle = qualityLabel,
                     onClick = { qualityDialog = true }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Sort,
+                    title = stringResource(R.string.pm_source_priority),
+                    subtitle = sourcePriorityLabel,
+                    onClick = { sourcePriorityDialog = true }
                 )
                 SettingsRow(
                     icon = Icons.Rounded.ViewList,
@@ -663,6 +681,82 @@ fun ProfileScreen(
         )
     }
 
+    if (sourcePriorityDialog) {
+        AlertDialog(
+            onDismissRequest = { sourcePriorityDialog = false },
+            title = { Text(stringResource(R.string.pm_source_priority)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(R.string.pm_source_priority_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    sourcePriority.forEachIndexed { index, source ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(sourceLabelRes(source)),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (index > 0) {
+                                        val next = sourcePriority.toMutableList()
+                                        next.add(index - 1, next.removeAt(index))
+                                        onSourcePriorityChange(next)
+                                    }
+                                },
+                                enabled = index > 0,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = stringResource(
+                                        R.string.pm_action_move_up
+                                    )
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (index < sourcePriority.lastIndex) {
+                                        val next = sourcePriority.toMutableList()
+                                        next.add(index + 1, next.removeAt(index))
+                                        onSourcePriorityChange(next)
+                                    }
+                                },
+                                enabled = index < sourcePriority.lastIndex,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = stringResource(
+                                        R.string.pm_action_move_down
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        onSourcePriorityChange(PlaybackSource.defaultPriority)
+                    }) {
+                        Text(stringResource(R.string.pm_source_priority_reset))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { sourcePriorityDialog = false }) {
+                    Text(stringResource(R.string.pm_action_done))
+                }
+            }
+        )
+    }
+
     if (qualityDialog) {
         val options = listOf(
             "high" to stringResource(R.string.pm_quality_high),
@@ -807,6 +901,16 @@ fun ProfileScreen(
             }
         )
     }
+}
+
+@Composable
+private fun sourcePrioritySummary(priority: List<PlaybackSource>): String {
+    val labels = ArrayList<String>()
+    for (source in priority.take(4)) {
+        labels.add(stringResource(sourceLabelRes(source)))
+    }
+    val suffix = if (priority.size > 4) " · …" else ""
+    return labels.joinToString(" · ") + suffix
 }
 
 @Composable

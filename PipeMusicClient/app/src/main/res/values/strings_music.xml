@@ -430,4 +430,21 @@
     <string name="pm_playback_error_missing_file">This local file is no longer available. Rescan its folder in Library.</string>
     <string name="pm_delete_selected_message_inplace">Remove the %1$d selected songs from your library? Local files on your device will not be deleted.</string>
     <string name="pm_profile_note_inplace">Local folders are indexed in place; their files are never copied or deleted by the app. Downloaded audio follows your download template and is removed when the app is uninstalled.</string>
+
+    <!-- Phase 1: source quality and priority -->
+    <string name="pm_source_local">Local</string>
+    <string name="pm_source_bandcamp">Bandcamp</string>
+    <string name="pm_source_soundcloud">SoundCloud</string>
+    <string name="pm_source_deezer">Deezer</string>
+    <string name="pm_source_youtube">YouTube</string>
+    <string name="pm_source_bilibili">BiliBili</string>
+    <string name="pm_source_niconico">Niconico</string>
+    <string name="pm_source_peertube">PeerTube</string>
+    <string name="pm_source_media_ccc">media.ccc.de</string>
+    <string name="pm_source_other">Online</string>
+    <string name="pm_quality_lossless">Lossless</string>
+    <string name="pm_quality_kbps">%1$d kbps</string>
+    <string name="pm_source_priority">Source priority</string>
+    <string name="pm_source_priority_desc">When a song is available from several sources, they are tried in this order. A per-song or per-playlist override, when set, is tried first.</string>
+    <string name="pm_source_priority_reset">Reset to default</string>
 </resources>

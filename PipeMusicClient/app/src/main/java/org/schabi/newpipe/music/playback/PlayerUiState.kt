@@ -1,6 +1,7 @@
 package org.schabi.newpipe.music.playback
 
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.quality.AudioQuality
 
 data class PlayerUiState(
     val queue: List<TrackEntity> = emptyList(),
@@ -14,7 +15,9 @@ data class PlayerUiState(
     val repeatMode: Int = PlaybackQueue.REPEAT_ALL,
     val shuffle: Boolean = false,
     val sleepTimerEndsAt: Long = 0,
-    val error: String? = null
+    val error: String? = null,
+    /** Source, codec and bitrate of the audio actually selected for the current track. */
+    val audioQuality: AudioQuality? = null
 ) {
     val hasTrack: Boolean get() = current != null
 }

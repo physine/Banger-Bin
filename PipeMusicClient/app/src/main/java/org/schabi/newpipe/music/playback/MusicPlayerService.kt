@@ -43,6 +43,7 @@ import org.schabi.newpipe.music.data.QueueSnapshot
 import org.schabi.newpipe.music.data.ThemePresets
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.quality.AudioQuality
 import org.schabi.newpipe.music.stream.AudioStreamResolver
 import org.schabi.newpipe.music.ui.MusicMainActivity
 import java.io.File
@@ -73,6 +74,7 @@ class MusicPlayerService : Service(), Player.Listener {
     private var sleepEndsAt = 0L
     private var retryCount = 0
     private var artwork: Bitmap? = null
+    private var audioQuality: AudioQuality? = null
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(
@@ -216,6 +218,13 @@ class MusicPlayerService : Service(), Player.Listener {
         buffering = false
         errorMessage = null
         artwork = null
+        // Local files are played through their URI: an app-private file, a SAF document from an
+        // in-place scan, or a download saved into a user-picked tree. A local row whose document
+        // disappeared must not fall through to a remote URL that does not exist.
+        val localUri = MusicGraph.repository.localSourceUri(track)
+        audioQuality = localUri?.let { uri ->
+            LocalAudioQuality.describe(this, uri, track.mimeType, track.bitrateBps)
+        }
         updateMetadata(track)
         loadArtwork(track)
         publish()
@@ -223,10 +232,6 @@ class MusicPlayerService : Service(), Player.Listener {
         saveQueue()
         startTicker()
 
-        // Local files are played through their URI: an app-private file, a SAF document from an
-        // in-place scan, or a download saved into a user-picked tree. A local row whose document
-        // disappeared must not fall through to a remote URL that does not exist.
-        val localUri = MusicGraph.repository.localSourceUri(track)
         if (localUri == null && track.type == TRACK_TYPE_LOCAL) {
             errorMessage = getString(R.string.pm_playback_error_missing_file)
             player.stop()
@@ -261,6 +266,7 @@ class MusicPlayerService : Service(), Player.Listener {
             }
             resolving = false
             result.onSuccess { resolved ->
+                audioQuality = resolved.quality
                 player.setMediaSource(resolved.mediaSource)
                 player.prepare()
                 if (positionMs > 0) {
@@ -271,6 +277,7 @@ class MusicPlayerService : Service(), Player.Listener {
                 publish()
                 recordPlayed(track)
             }.onFailure { throwable ->
+                audioQuality = null
                 errorMessage = friendlyError(throwable)
                 buffering = false
                 publish()
@@ -481,7 +488,8 @@ class MusicPlayerService : Service(), Player.Listener {
                 repeatMode = queue.repeatMode,
                 shuffle = queue.shuffle,
                 sleepTimerEndsAt = sleepEndsAt,
-                error = errorMessage
+                error = errorMessage,
+                audioQuality = audioQuality
             )
         )
         updatePlaybackState()
