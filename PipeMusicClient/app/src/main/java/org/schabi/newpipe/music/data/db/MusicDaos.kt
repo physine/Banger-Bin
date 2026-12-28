@@ -26,7 +26,7 @@ interface TrackDao {
     fun observeRecentlyPlayed(limit: Int): Flow<List<TrackEntity>>
 
     @Query(
-        "SELECT * FROM music_tracks WHERE type = 0 OR downloadState = 3 " +
+        "SELECT * FROM music_tracks WHERE (type = 0 AND isMissing = 0) OR downloadState = 3 " +
             "ORDER BY addedAt DESC LIMIT :limit"
     )
     fun observeRecentlyAdded(limit: Int): Flow<List<TrackEntity>>
@@ -55,6 +55,27 @@ interface TrackDao {
 
     @Query("SELECT * FROM music_tracks WHERE sourceUri = :sourceUri LIMIT 1")
     suspend fun findBySourceUri(sourceUri: String): TrackEntity?
+
+    /** Local tracks whose indexed file came from [treeUri]. */
+    @Query("SELECT * FROM music_tracks WHERE type = 0 AND treeUri = :treeUri")
+    suspend fun getLocalByTree(treeUri: String): List<TrackEntity>
+
+    /** Records that an unchanged file was seen in a scan and clears its missing mark. */
+    @Query(
+        "UPDATE music_tracks SET isMissing = 0, lastScannedAt = :scanToken " +
+            "WHERE id = :id"
+    )
+    suspend fun markLocalSeen(id: Long, scanToken: Long)
+
+    /**
+     * After a complete scan, files from this tree that were not seen in it are unavailable.
+     * The rows are kept so playlists, favourites and play statistics survive a later rescan.
+     */
+    @Query(
+        "UPDATE music_tracks SET isMissing = 1 WHERE type = 0 AND treeUri = :treeUri " +
+            "AND lastScannedAt < :scanToken"
+    )
+    suspend fun markLocalMissing(treeUri: String, scanToken: Long): Int
 
     @Query(
         "SELECT * FROM music_tracks WHERE title LIKE '%' || :query || '%' " +
@@ -115,9 +136,28 @@ interface TrackDao {
     @Query(
         "SELECT COUNT(*) AS trackCount, COALESCE(SUM(durationMs), 0) AS totalDurationMs, " +
             "COALESCE(SUM(fileSize), 0) AS totalBytes FROM music_tracks " +
-            "WHERE type = 0 OR downloadState = 3"
+            "WHERE (type = 0 AND isMissing = 0) OR downloadState = 3"
     )
     fun observeStats(): Flow<LibraryStats>
+}
+
+@Dao
+interface LocalFolderDao {
+
+    @Query("SELECT * FROM music_local_folders ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<LocalFolderEntity>>
+
+    @Query("SELECT * FROM music_local_folders WHERE treeUri = :treeUri LIMIT 1")
+    suspend fun get(treeUri: String): LocalFolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(folder: LocalFolderEntity)
+
+    @Query("UPDATE music_local_folders SET lastScannedAt = :scanToken WHERE treeUri = :treeUri")
+    suspend fun setLastScanned(treeUri: String, scanToken: Long)
+
+    @Query("DELETE FROM music_local_folders WHERE treeUri = :treeUri")
+    suspend fun delete(treeUri: String)
 }
 
 @Dao

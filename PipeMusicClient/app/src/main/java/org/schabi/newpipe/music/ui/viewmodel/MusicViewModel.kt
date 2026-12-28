@@ -145,6 +145,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val playlists: StateFlow<List<PlaylistWithCount>> = repository.playlists
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val localFolders = repository.localFolders
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val stats = repository.stats.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),
@@ -600,7 +602,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         scope.launch {
             val pending = ensurePartTracks(songs).filter { track ->
                 track.remoteUrl != null &&
-                    repository.localFile(track) == null &&
+                    !repository.hasLocalSource(track) &&
                     track.downloadState != DOWNLOADING &&
                     track.downloadState != DOWNLOAD_QUEUED
             }
@@ -624,7 +626,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         scope.launch {
             val owned = songs.mapNotNull { repository.findStreamTrack(it.serviceId, it.url) }
                 .filter { track ->
-                    repository.localFile(track) != null ||
+                    repository.hasLocalSource(track) ||
                         track.downloadState == DOWNLOADING ||
                         track.downloadState == DOWNLOAD_QUEUED
                 }
@@ -799,7 +801,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             onFeedback?.invoke(DownloadFeedback.NO_SOURCE)
             return
         }
-        if (repository.localFile(track) != null) {
+        if (repository.hasLocalSource(track)) {
             onFeedback?.invoke(DownloadFeedback.ALREADY_DOWNLOADED)
             return
         }
@@ -867,7 +869,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         scope.launch { repository.movePlaylistTrack(playlistId, trackId, offset) }
     }
 
-    fun importFolder(context: Context, treeUri: String) {
+    /** Indexes a SAF folder in place. Called for a newly picked folder and for rescans. */
+    fun scanFolder(context: Context, treeUri: String) {
         ImportStatus.begin()
         val request = OneTimeWorkRequestBuilder<LocalImportWorker>()
             .setInputData(workDataOf(LocalImportWorker.KEY_TREE_URI to treeUri))
@@ -879,7 +882,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun importFile(context: Context, documentUri: String) {
+    /** Indexes one audio document in place. */
+    fun scanFile(context: Context, documentUri: String) {
         ImportStatus.begin()
         val request = OneTimeWorkRequestBuilder<LocalImportWorker>()
             .setInputData(workDataOf(LocalImportWorker.KEY_DOCUMENT_URI to documentUri))

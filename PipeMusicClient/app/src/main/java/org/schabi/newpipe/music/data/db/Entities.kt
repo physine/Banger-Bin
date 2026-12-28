@@ -1,5 +1,6 @@
 package org.schabi.newpipe.music.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -24,7 +25,8 @@ const val DOWNLOAD_FAILED = 4
         Index("lastPlayedAt"),
         Index("addedAt"),
         Index("isFavorite"),
-        Index("downloadState")
+        Index("downloadState"),
+        Index("treeUri")
     ]
 )
 data class TrackEntity(
@@ -53,7 +55,33 @@ data class TrackEntity(
     val addedAt: Long = System.currentTimeMillis(),
     val lastPlayedAt: Long = 0,
     val playCount: Int = 0,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    /** SAF tree root this local file was indexed from; null for single files and streams. */
+    val treeUri: String? = null,
+    /** Folder path inside the tree, relative to its root, using `/` as separator. */
+    val relativePath: String? = null,
+    /** Display name of the scanned root folder. */
+    val rootName: String? = null,
+    /** Bitrate in bits per second, either from tags or estimated from size and duration. */
+    @ColumnInfo(defaultValue = "0") val bitrateBps: Int = 0,
+    /** The document was not seen during the last complete scan of its tree. */
+    @ColumnInfo(defaultValue = "0") val isMissing: Boolean = false,
+    /** Last modified time of the source document when it was indexed. */
+    @ColumnInfo(defaultValue = "0") val sourceModifiedAt: Long = 0,
+    /** Scan token of the last scan that saw this file, used to mark removed files. */
+    @ColumnInfo(defaultValue = "0") val lastScannedAt: Long = 0
+)
+
+/**
+ * A user-granted SAF tree that is scanned in place. The tree permission itself lives in the
+ * system's persisted URI grants; only display metadata is stored here.
+ */
+@Entity(tableName = "music_local_folders")
+data class LocalFolderEntity(
+    @PrimaryKey val treeUri: String,
+    val name: String,
+    val addedAt: Long = System.currentTimeMillis(),
+    val lastScannedAt: Long = 0
 )
 
 @Entity(tableName = "music_playlists")

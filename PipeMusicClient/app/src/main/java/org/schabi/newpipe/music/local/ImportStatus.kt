@@ -11,7 +11,12 @@ data class ImportState(
     val total: Int = 0,
     val currentName: String = "",
     val added: Int = 0,
+    /** Existing rows whose metadata or in-place location changed during a rescan. */
+    val updated: Int = 0,
+    /** Existing rows that were unchanged and skipped. */
     val skipped: Int = 0,
+    /** Previously indexed files of the tree that were not found in this complete scan. */
+    val missing: Int = 0,
     val failed: Int = 0,
     val finished: Boolean = false,
     val error: String? = null

@@ -22,16 +22,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Sort
@@ -48,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +67,13 @@ import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.LibraryStats
+import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.local.FolderTreeEntry
 import org.schabi.newpipe.music.local.ImportState
+import org.schabi.newpipe.music.local.LocalFolderNode
+import org.schabi.newpipe.music.local.LocalFolderTree
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.ui.components.EmptyState
 import org.schabi.newpipe.music.stream.PartGroups
@@ -81,7 +90,8 @@ enum class LibraryFilter(val labelRes: Int) {
     LOCAL(R.string.pm_filter_local),
     DOWNLOADED(R.string.pm_filter_downloaded),
     RECENT(R.string.pm_filter_recent),
-    FAVORITES(R.string.pm_filter_favorites)
+    FAVORITES(R.string.pm_filter_favorites),
+    FOLDERS(R.string.pm_filter_folders)
 }
 
 enum class LibrarySort(val labelRes: Int) {
@@ -111,7 +121,9 @@ fun LibraryScreen(
     onOpenDownloads: () -> Unit = {},
     groupParts: Boolean = true,
     supportsParts: (Int) -> Boolean = { false },
-    onShowParts: (TrackEntity) -> Unit = {}
+    onShowParts: (TrackEntity) -> Unit = {},
+    folders: List<LocalFolderEntity> = emptyList(),
+    onRescanFolder: (String) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -122,6 +134,7 @@ fun LibraryScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    var folderExpanded by remember { mutableStateOf(setOf<String>()) }
 
     val offline = tracks.filter {
         it.type == TRACK_TYPE_LOCAL || it.downloadState == DOWNLOAD_COMPLETED
@@ -133,6 +146,7 @@ fun LibraryScreen(
             LibraryFilter.DOWNLOADED -> offline.filter { it.downloadState == DOWNLOAD_COMPLETED }
             LibraryFilter.RECENT -> offline
             LibraryFilter.FAVORITES -> tracks.filter { it.isFavorite }
+            LibraryFilter.FOLDERS -> emptyList()
         }.filter {
             query.isBlank() ||
                 it.title.contains(query, true) ||
@@ -152,6 +166,16 @@ fun LibraryScreen(
     }
     // Songs in the order they are listed, with the parts of a video next to each other.
     val listed = remember(entries) { entries.flatMap { it.tracks } }
+
+    val folderTree = remember(folders, tracks) { LocalFolderTree.build(folders, tracks) }
+    val folderEntries = remember(folderTree, folderExpanded) {
+        LocalFolderTree.flatten(folderTree, folderExpanded)
+    }
+    LaunchedEffect(folders) {
+        // Folders start open so newly added subfolders are visible without extra taps; collapsing
+        // one is kept until the user leaves the screen.
+        folderExpanded = folderExpanded + folders.map { it.treeUri }
+    }
 
     fun toggle(ids: Collection<Long>) {
         selection = if (ids.all { it in selection }) selection - ids.toSet() else selection + ids
@@ -177,7 +201,7 @@ fun LibraryScreen(
                         color = colors.onSurface
                     )
                     Text(
-                        text = stringResource(R.string.pm_library_subtitle),
+                        text = stringResource(R.string.pm_library_subtitle_scan),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
@@ -194,7 +218,7 @@ fun LibraryScreen(
                 IconButton(onClick = onImport) {
                     Icon(
                         imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = stringResource(R.string.pm_action_import_folder),
+                        contentDescription = stringResource(R.string.pm_action_add_folder),
                         tint = colors.primary
                     )
                 }
@@ -239,7 +263,7 @@ fun LibraryScreen(
                                     stringResource(R.string.pm_import_scanning)
                                 } else {
                                     stringResource(
-                                        R.string.pm_import_progress,
+                                        R.string.pm_scan_progress,
                                         importState.current,
                                         importState.total
                                     )
@@ -285,15 +309,17 @@ fun LibraryScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = importState.error
-                                    ?: stringResource(R.string.pm_import_complete),
+                                    ?: stringResource(R.string.pm_scan_complete),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface
                             )
                             Text(
                                 text = stringResource(
-                                    R.string.pm_import_summary,
+                                    R.string.pm_scan_summary,
                                     importState.added,
+                                    importState.updated,
                                     importState.skipped,
+                                    importState.missing,
                                     importState.failed
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -330,12 +356,12 @@ fun LibraryScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.pm_import_card_title),
+                                text = stringResource(R.string.pm_scan_card_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface
                             )
                             Text(
-                                text = stringResource(R.string.pm_import_card_desc),
+                                text = stringResource(R.string.pm_scan_card_desc),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant
                             )
@@ -350,7 +376,7 @@ fun LibraryScreen(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.pm_action_import_folder))
+                            Text(stringResource(R.string.pm_action_add_folder))
                         }
                         TextButton(onClick = onImportFile, shape = CircleShape) {
                             Icon(
@@ -359,7 +385,7 @@ fun LibraryScreen(
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.pm_action_import_file))
+                            Text(stringResource(R.string.pm_action_add_file))
                         }
                     }
                 }
@@ -378,6 +404,70 @@ fun LibraryScreen(
             }
         }
 
+        if (filter == LibraryFilter.FOLDERS) {
+            if (folderEntries.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = stringResource(R.string.pm_folders_empty_title),
+                        description = stringResource(R.string.pm_folders_empty_desc),
+                        icon = Icons.Rounded.FolderOpen,
+                        actionLabel = stringResource(R.string.pm_action_add_folder),
+                        onAction = onImport
+                    )
+                }
+            } else {
+                item {
+                    SectionTitle(title = stringResource(R.string.pm_folders_title))
+                }
+                items(
+                    items = folderEntries,
+                    key = { entry ->
+                        when (entry) {
+                            is FolderTreeEntry.Folder -> "folder:${entry.node.key}"
+                            is FolderTreeEntry.Song ->
+                                "song:${entry.folder.key}:${entry.track.id}"
+                        }
+                    }
+                ) { entry ->
+                    when (entry) {
+                        is FolderTreeEntry.Folder -> FolderRow(
+                            node = entry.node,
+                            depth = entry.depth,
+                            expanded = entry.node.key in folderExpanded,
+                            onToggle = {
+                                folderExpanded = if (entry.node.key in folderExpanded) {
+                                    folderExpanded - entry.node.key
+                                } else {
+                                    folderExpanded + entry.node.key
+                                }
+                            },
+                            onPlay = { onPlayList(entry.node.allTracks, 0) },
+                            onRescan = { onRescanFolder(entry.node.rootUri) }
+                        )
+
+                        is FolderTreeEntry.Song -> {
+                            val tracksInFolder = entry.folder.allTracks
+                            Box(modifier = Modifier.padding(start = (entry.depth * 14).dp)) {
+                                SongRow(
+                                    track = entry.track,
+                                    isCurrent = player.current?.id == entry.track.id,
+                                    isPlaying = player.isPlaying,
+                                    onClick = {
+                                        val index = tracksInFolder.indexOfFirst {
+                                            it.id == entry.track.id
+                                        }
+                                        if (index >= 0) {
+                                            onPlayList(tracksInFolder, index)
+                                        }
+                                    },
+                                    onMore = { onMore(entry.track) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -544,7 +634,7 @@ fun LibraryScreen(
                     actionLabel = if (favorites) {
                         null
                     } else {
-                        stringResource(R.string.pm_action_import_folder)
+                        stringResource(R.string.pm_action_add_folder)
                     },
                     onAction = if (favorites) null else onImport
                 )
@@ -610,6 +700,7 @@ fun LibraryScreen(
                 }
             )
         }
+        }
     }
 
     if (confirmDelete) {
@@ -619,7 +710,7 @@ fun LibraryScreen(
             text = {
                 Text(
                     stringResource(
-                        R.string.pm_delete_selected_message,
+                        R.string.pm_delete_selected_message_inplace,
                         selectedTracks.size
                     )
                 )
@@ -642,6 +733,81 @@ fun LibraryScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun FolderRow(
+    node: LocalFolderNode,
+    depth: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onPlay: () -> Unit,
+    onRescan: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onToggle() }
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Spacer(Modifier.width((depth * 14).dp))
+        IconButton(onClick = onToggle, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                contentDescription = stringResource(
+                    if (expanded) R.string.pm_folder_collapse else R.string.pm_folder_expand
+                ),
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Icon(
+            imageVector = if (expanded) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = colors.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = node.name.ifBlank { stringResource(R.string.pm_local_music) },
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.pm_tracks_count, node.trackCount),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (depth == 0) {
+            IconButton(onClick = onRescan, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.pm_folder_rescan),
+                    tint = colors.onSurfaceVariant
+                )
+            }
+        }
+        IconButton(
+            onClick = onPlay,
+            enabled = node.allTracks.isNotEmpty(),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(R.string.pm_folder_play),
+                tint = if (node.allTracks.isNotEmpty()) colors.primary else colors.outline
+            )
+        }
     }
 }
 

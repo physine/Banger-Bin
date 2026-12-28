@@ -117,6 +117,7 @@ fun MusicApp(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val localFolders by viewModel.localFolders.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val searchState by viewModel.search.collectAsStateWithLifecycle()
     val songListState by viewModel.songList.collectAsStateWithLifecycle()
@@ -171,7 +172,7 @@ fun MusicApp(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            viewModel.importFolder(context, uri.toString())
+            viewModel.scanFolder(context, uri.toString())
         }
     }
 
@@ -185,7 +186,7 @@ fun MusicApp(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            viewModel.importFile(context, uri.toString())
+            viewModel.scanFile(context, uri.toString())
         }
     }
 
@@ -441,7 +442,11 @@ fun MusicApp(
                                 onOpenDownloads = { showDownloadsSheet = true },
                                 groupParts = groupParts,
                                 supportsParts = viewModel::supportsParts,
-                                onShowParts = showParts
+                                onShowParts = showParts,
+                                folders = localFolders,
+                                onRescanFolder = { treeUri ->
+                                    viewModel.scanFolder(context, treeUri)
+                                }
                             )
                         }
 
