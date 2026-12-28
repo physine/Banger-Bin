@@ -487,7 +487,7 @@ fun ProfileScreen(
 
         item {
             Text(
-                text = stringResource(R.string.pm_profile_note),
+                text = stringResource(R.string.pm_profile_note_inplace),
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)

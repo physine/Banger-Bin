@@ -406,4 +406,28 @@
     <string name="pm_group_parts_sub">Show the parts of one video as a single entry in the library and playlists</string>
     <string name="pm_download_this_part">Download this part</string>
     <string name="pm_download_choose_parts">Choose parts to download or merge…</string>
+
+    <!-- Phase 1: in-place local library -->
+    <string name="pm_action_add_folder">Add folder</string>
+    <string name="pm_action_add_file">Add file</string>
+    <string name="pm_library_subtitle_scan">Local folders are scanned in place; downloads follow your template</string>
+    <string name="pm_scan_progress">Scanning %1$d/%2$d</string>
+    <string name="pm_scan_complete">Scan complete</string>
+    <string name="pm_scan_summary">Added %1$d · Updated %2$d · Unchanged %3$d · Missing %4$d · Failed %5$d</string>
+    <string name="pm_scan_cancelled">Scan cancelled</string>
+    <string name="pm_scan_failed">Scan failed</string>
+    <string name="pm_scan_card_title">Add local music</string>
+    <string name="pm_scan_card_desc">Pick a folder to index its audio in place. Nothing is copied into the app.</string>
+    <string name="pm_filter_folders">Folders</string>
+    <string name="pm_folders_title">Scanned folders</string>
+    <string name="pm_folders_empty_title">No scanned folders</string>
+    <string name="pm_folders_empty_desc">Add a folder and its audio files will appear here, grouped by subfolder.</string>
+    <string name="pm_folder_rescan">Rescan folder</string>
+    <string name="pm_folder_play">Play folder</string>
+    <string name="pm_folder_expand">Expand folder</string>
+    <string name="pm_folder_collapse">Collapse folder</string>
+    <string name="pm_local_file_missing">File unavailable — rescan its folder</string>
+    <string name="pm_playback_error_missing_file">This local file is no longer available. Rescan its folder in Library.</string>
+    <string name="pm_delete_selected_message_inplace">Remove the %1$d selected songs from your library? Local files on your device will not be deleted.</string>
+    <string name="pm_profile_note_inplace">Local folders are indexed in place; their files are never copied or deleted by the app. Downloaded audio follows your download template and is removed when the app is uninstalled.</string>
 </resources>

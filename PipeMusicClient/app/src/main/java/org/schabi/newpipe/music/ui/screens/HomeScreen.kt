@@ -309,7 +309,7 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.pm_action_import_file))
+                            Text(stringResource(R.string.pm_action_add_file))
                         }
                     }
                 }

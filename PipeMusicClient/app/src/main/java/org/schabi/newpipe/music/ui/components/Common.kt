@@ -215,20 +215,23 @@ fun SongRow(
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = when (track.downloadState) {
-                        DOWNLOADING -> stringResource(
+                    text = when {
+                        track.isMissing -> stringResource(R.string.pm_local_file_missing)
+                        track.downloadState == DOWNLOADING -> stringResource(
                             R.string.pm_download_status_downloading,
                             track.downloadProgress
                         )
-                        DOWNLOAD_QUEUED -> stringResource(R.string.pm_download_status_queued)
-                        DOWNLOAD_FAILED -> stringResource(R.string.pm_download_status_failed)
+                        track.downloadState == DOWNLOAD_QUEUED ->
+                            stringResource(R.string.pm_download_status_queued)
+                        track.downloadState == DOWNLOAD_FAILED ->
+                            stringResource(R.string.pm_download_status_failed)
                         else -> track.artist
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (track.downloadState == DOWNLOADING) {
-                        colors.primary
-                    } else {
-                        colors.onSurfaceVariant
+                    color = when {
+                        track.isMissing -> colors.error
+                        track.downloadState == DOWNLOADING -> colors.primary
+                        else -> colors.onSurfaceVariant
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
