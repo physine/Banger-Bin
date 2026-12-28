@@ -1,6 +1,7 @@
 package org.schabi.newpipe.music.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -96,6 +97,30 @@ private sealed interface PendingDownload {
     ) : PendingDownload
 }
 
+private fun downloadFeedbackMessage(context: Context, feedback: DownloadFeedback): String {
+    val message = when (feedback) {
+        DownloadFeedback.STARTED -> R.string.pm_feedback_download_queued
+        DownloadFeedback.ALREADY_DOWNLOADED -> R.string.pm_feedback_download_already
+        DownloadFeedback.IN_PROGRESS -> R.string.pm_feedback_download_in_progress
+        DownloadFeedback.NO_SOURCE -> R.string.pm_feedback_download_no_source
+    }
+    return context.getString(message)
+}
+
+private fun downloadFeedbackAction(context: Context, feedback: DownloadFeedback): String? =
+    if (feedback == DownloadFeedback.STARTED) {
+        context.getString(R.string.pm_action_view_downloads)
+    } else {
+        null
+    }
+
+private fun downloadBatchMessage(context: Context, queued: Int): String =
+    if (queued > 0) {
+        context.getString(R.string.pm_feedback_list_download_queued, queued)
+    } else {
+        context.getString(R.string.pm_feedback_list_download_none)
+    }
+
 @Composable
 fun MusicApp(
     openUrl: StateFlow<String?>,
@@ -189,20 +214,10 @@ fun MusicApp(
     val detailTracks by detailTracksFlow.collectAsStateWithLifecycle(emptyList())
 
     fun showDownloadFeedback(feedback: DownloadFeedback) {
-        val message = when (feedback) {
-            DownloadFeedback.STARTED -> R.string.pm_feedback_download_queued
-            DownloadFeedback.ALREADY_DOWNLOADED -> R.string.pm_feedback_download_already
-            DownloadFeedback.IN_PROGRESS -> R.string.pm_feedback_download_in_progress
-            DownloadFeedback.NO_SOURCE -> R.string.pm_feedback_download_no_source
-        }
         scope.launch {
             val result = snackbarHostState.showSnackbar(
-                message = context.getString(message),
-                actionLabel = if (feedback == DownloadFeedback.STARTED) {
-                    context.getString(R.string.pm_action_view_downloads)
-                } else {
-                    null
-                },
+                message = downloadFeedbackMessage(context, feedback),
+                actionLabel = downloadFeedbackAction(context, feedback),
                 withDismissAction = true,
                 duration = SnackbarDuration.Short
             )
@@ -232,12 +247,11 @@ fun MusicApp(
                 context,
                 request.indices,
                 { queued ->
-                    val message = if (queued > 0) {
-                        context.getString(R.string.pm_feedback_list_download_queued, queued)
-                    } else {
-                        context.getString(R.string.pm_feedback_list_download_none)
-                    }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        downloadBatchMessage(context, queued),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 },
                 treeUri = treeUri
             )
@@ -249,12 +263,9 @@ fun MusicApp(
                 playlistName = request.playlistName,
                 treeUri = treeUri,
                 onQueued = { queued ->
-                    val message = if (queued > 0) {
-                        context.getString(R.string.pm_feedback_list_download_queued, queued)
-                    } else {
-                        context.getString(R.string.pm_feedback_list_download_none)
+                    scope.launch {
+                        snackbarHostState.showSnackbar(downloadBatchMessage(context, queued))
                     }
-                    scope.launch { snackbarHostState.showSnackbar(message) }
                 }
             )
         }
