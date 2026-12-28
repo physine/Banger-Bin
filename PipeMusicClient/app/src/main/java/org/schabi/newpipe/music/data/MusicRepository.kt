@@ -1,10 +1,12 @@
 package org.schabi.newpipe.music.data
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
+import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.MusicDatabase
 import org.schabi.newpipe.music.data.db.PlayHistoryEntity
 import org.schabi.newpipe.music.data.db.PlaylistEntity
@@ -22,6 +24,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     private val playlistDao = db.playlistDao()
     private val historyDao = db.historyDao()
     private val searchHistoryDao = db.searchHistoryDao()
+    private val localFolderDao = db.localFolderDao()
 
     val musicDir: File = File(appContext.filesDir, "music").apply { mkdirs() }
     val artworkDir: File = File(appContext.filesDir, "artwork").apply { mkdirs() }
@@ -35,6 +38,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     val stats = trackDao.observeStats()
     val playlists: Flow<List<PlaylistWithCount>> = playlistDao.observeAllWithCount()
     val recentSearches: Flow<List<SearchHistoryEntity>> = searchHistoryDao.observeRecent(12)
+    val localFolders: Flow<List<LocalFolderEntity>> = localFolderDao.observeAll()
 
     fun searchTracks(query: String): Flow<List<TrackEntity>> = trackDao.search(query)
 
@@ -116,6 +120,55 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         trackDao.findByIdentity(streamIdentity(serviceId, url))
 
     suspend fun insertLocalTrack(track: TrackEntity): Long = trackDao.insertIgnore(track)
+
+    /**
+     * Updates a local row after a rescan without losing its id, playlists, favourite or statistics.
+     * When an old app-private copy is replaced by the in-place document, that copy is deleted;
+     * user-owned documents are never touched by [deleteOwnedFile].
+     */
+    suspend fun replaceLocalTrack(existing: TrackEntity, updated: TrackEntity) {
+        trackDao.update(updated)
+        if (existing.mediaUri != updated.mediaUri) {
+            deleteOwnedFile(existing.mediaUri)
+        }
+        if (existing.artworkUri != updated.artworkUri) {
+            deleteOwnedFile(existing.artworkUri)
+        }
+    }
+
+    /**
+     * Registers (or refreshes the name of) a scanned tree and returns a strictly newer scan token.
+     * Every file seen during the scan records this token; files left behind keep an older one.
+     */
+    suspend fun beginLocalScan(
+        treeUri: String,
+        name: String,
+        now: Long = System.currentTimeMillis()
+    ): Long {
+        val existing = localFolderDao.get(treeUri)
+        val token = maxOf(now, (existing?.lastScannedAt ?: 0L) + 1L)
+        localFolderDao.upsert(
+            LocalFolderEntity(
+                treeUri = treeUri,
+                name = name.ifBlank { existing?.name.orEmpty() },
+                addedAt = existing?.addedAt ?: now,
+                lastScannedAt = existing?.lastScannedAt ?: 0L
+            )
+        )
+        return token
+    }
+
+    suspend fun markLocalTrackSeen(id: Long, scanToken: Long) =
+        trackDao.markLocalSeen(id, scanToken)
+
+    /** Marks files of a completed scan that were not seen as missing; returns how many. */
+    suspend fun finishLocalScan(treeUri: String, scanToken: Long): Int {
+        val missing = trackDao.markLocalMissing(treeUri, scanToken)
+        localFolderDao.setLastScanned(treeUri, scanToken)
+        return missing
+    }
+
+    suspend fun localFolder(treeUri: String): LocalFolderEntity? = localFolderDao.get(treeUri)
 
     /**
      * Saves a song merged from several parts. A song merged earlier from the same parts is
@@ -293,7 +346,30 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     suspend fun deleteSearchHistory(query: String, serviceId: Int) =
         searchHistoryDao.delete(query, serviceId)
 
+    /**
+     * The playable URI of a local file: an app-private file, a SAF document URI from an in-place
+     * scan, or a document downloaded into a user-picked tree. Null means the audio is missing, so
+     * callers must not silently fall back to a remote source for a local-only row.
+     */
+    fun localSourceUri(track: TrackEntity): Uri? {
+        if (track.isMissing) {
+            return null
+        }
+        val raw = track.mediaUri?.takeIf { it.isNotBlank() } ?: return null
+        val uri = Uri.parse(raw)
+        return when (uri.scheme?.lowercase()) {
+            null, "" -> File(raw).takeIf { it.exists() }?.let(Uri::fromFile)
+            "file" -> uri.path?.let(::File)?.takeIf { it.exists() }?.let(Uri::fromFile)
+            "content" -> uri
+            else -> null
+        }
+    }
+
+    /** Local filesystem path, only for files that live in app-private storage. */
     fun localFile(track: TrackEntity): File? {
+        if (track.isMissing) {
+            return null
+        }
         val path = track.mediaUri ?: return null
         if (!path.startsWith("/")) {
             return null
@@ -302,8 +378,10 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         return if (file.exists()) file else null
     }
 
+    fun hasLocalSource(track: TrackEntity): Boolean = localSourceUri(track) != null
+
     fun isDownloaded(track: TrackEntity): Boolean =
-        track.downloadState == DOWNLOAD_COMPLETED && localFile(track) != null
+        track.downloadState == DOWNLOAD_COMPLETED && hasLocalSource(track)
 
     /** Deletes a file only when it lives inside the app owned music/artwork directories. */
     private fun deleteOwnedFile(path: String?) {

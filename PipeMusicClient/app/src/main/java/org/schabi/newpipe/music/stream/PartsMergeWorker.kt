@@ -63,7 +63,7 @@ class PartsMergeWorker(
             repository.getTracks(ids).forEach { track ->
                 val inProgress = track.downloadState == DOWNLOADING ||
                     track.downloadState == DOWNLOAD_QUEUED
-                if (track.remoteUrl != null && repository.localFile(track) == null && !inProgress) {
+                if (track.remoteUrl != null && !repository.hasLocalSource(track) && !inProgress) {
                     repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
                     AudioDownloadWorker.enqueue(applicationContext, track.id)
                 }

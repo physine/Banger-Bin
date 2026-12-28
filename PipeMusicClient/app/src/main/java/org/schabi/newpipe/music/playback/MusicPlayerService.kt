@@ -12,7 +12,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.support.v4.media.MediaMetadataCompat
@@ -42,6 +41,7 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.music.MusicGraph
 import org.schabi.newpipe.music.data.QueueSnapshot
 import org.schabi.newpipe.music.data.ThemePresets
+import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.stream.AudioStreamResolver
 import org.schabi.newpipe.music.ui.MusicMainActivity
@@ -223,9 +223,20 @@ class MusicPlayerService : Service(), Player.Listener {
         saveQueue()
         startTicker()
 
-        val localFile = MusicGraph.repository.localFile(track)
-        if (localFile != null) {
-            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+        // Local files are played through their URI: an app-private file, a SAF document from an
+        // in-place scan, or a download saved into a user-picked tree. A local row whose document
+        // disappeared must not fall through to a remote URL that does not exist.
+        val localUri = MusicGraph.repository.localSourceUri(track)
+        if (localUri == null && track.type == TRACK_TYPE_LOCAL) {
+            errorMessage = getString(R.string.pm_playback_error_missing_file)
+            player.stop()
+            player.clearMediaItems()
+            publish()
+            updateNotification()
+            return
+        }
+        if (localUri != null) {
+            player.setMediaItem(MediaItem.fromUri(localUri))
             player.prepare()
             if (positionMs > 0) {
                 player.seekTo(positionMs)

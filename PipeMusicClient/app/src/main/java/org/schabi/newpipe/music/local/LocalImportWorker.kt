@@ -9,10 +9,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
-import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -25,11 +25,13 @@ import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.ui.MusicMainActivity
 import java.io.File
-import java.util.Locale
+import java.security.MessageDigest
 
 /**
- * Copies a user selected folder into app private storage and registers every audio file in the
- * music library. Progress is exposed both through WorkManager and [ImportStatus] for the UI.
+ * Indexes audio documents from a user-granted SAF folder (or a single document) in place. Audio
+ * bytes are never copied into app storage; only metadata, a small cached artwork file and the
+ * document URI are stored. A folder rescan is incremental and marks files not seen in a complete
+ * scan as missing while keeping their rows, playlists, favourites and play statistics.
  */
 class LocalImportWorker(
     appContext: Context,
@@ -45,119 +47,196 @@ class LocalImportWorker(
         }
 
         val documentUri = inputData.getString(KEY_DOCUMENT_URI)?.let(Uri::parse)
-        if (documentUri != null) {
-            return importSingle(documentUri)
-        }
-
         val treeUri = inputData.getString(KEY_TREE_URI)?.let(Uri::parse)
-            ?: return fail(string(R.string.pm_import_error_no_folder))
 
         return try {
-            val files = withContext(Dispatchers.IO) { collectFiles(treeUri) }
-            if (files.isEmpty()) {
-                ImportStatus.finish()
-                return Result.success(workDataOf(KEY_ADDED to 0, KEY_SKIPPED to 0, KEY_FAILED to 0))
+            when {
+                treeUri != null -> scanTree(treeUri)
+                documentUri != null -> scanSingle(documentUri)
+                else -> fail(string(R.string.pm_import_error_no_folder))
             }
-            ImportStatus.update { it.copy(total = files.size) }
+        } catch (cancelled: CancellationException) {
+            ImportStatus.finish(string(R.string.pm_scan_cancelled))
+            throw cancelled
+        } catch (error: Exception) {
+            val message = error.message ?: string(R.string.pm_scan_failed)
+            ImportStatus.finish(message)
+            Result.failure(workDataOf(KEY_ERROR to message))
+        }
+    }
 
-            var added = 0
-            var skipped = 0
-            var failed = 0
-            files.forEachIndexed { index, item ->
-                if (isStopped) {
-                    throw CancellationException("import cancelled")
+    private suspend fun scanTree(treeUri: Uri): Result {
+        val tree = treeUri.toString()
+        val files = ArrayList<ScannedAudio>()
+        val summary = withContext(Dispatchers.IO) {
+            try {
+                FolderScanner(applicationContext).scan(treeUri) { item ->
+                    if (isStopped) {
+                        false
+                    } else {
+                        files.add(item)
+                        true
+                    }
                 }
-                ImportStatus.update {
-                    it.copy(current = index + 1, currentName = item.displayName)
-                }
-                if (MusicGraph.repository.findBySourceUri(item.uri) != null) {
-                    skipped += 1
-                } else {
-                    val ok = withContext(Dispatchers.IO) { importOne(item) }
-                    if (ok) {
+            } catch (error: SecurityException) {
+                throw IllegalStateException(string(R.string.pm_import_error_no_permission), error)
+            }
+        }
+        if (!summary.completed) {
+            throw CancellationException("scan cancelled")
+        }
+        val scanToken = withContext(Dispatchers.IO) {
+            MusicGraph.repository.beginLocalScan(tree, summary.rootName)
+        }
+        ImportStatus.update { it.copy(total = files.size) }
+
+        var added = 0
+        var updated = 0
+        var skipped = 0
+        var failed = 0
+
+        files.forEachIndexed { index, item ->
+            if (isStopped) {
+                throw CancellationException("scan cancelled")
+            }
+            ImportStatus.update { it.copy(current = index + 1, currentName = item.displayName) }
+            val existing = withContext(Dispatchers.IO) {
+                MusicGraph.repository.findBySourceUri(item.uri)
+            }
+            when {
+                existing == null -> {
+                    if (withContext(Dispatchers.IO) {
+                            insertInPlace(item, tree, summary.rootName, scanToken)
+                        }
+                    ) {
                         added += 1
                     } else {
                         failed += 1
                     }
                 }
-                ImportStatus.update {
-                    it.copy(added = added, skipped = skipped, failed = failed)
-                }
-                setProgress(
-                    workDataOf(
-                        KEY_DONE to index + 1,
-                        KEY_TOTAL to files.size,
-                        KEY_ADDED to added
-                    )
-                )
-                if ((index + 1) % 5 == 0 || index == files.lastIndex) {
-                    runCatching {
-                        setForeground(
-                            foregroundInfo(
-                                index + 1,
-                                files.size,
-                                item.displayName,
-                                indeterminate = false
-                            )
-                        )
-                    }
-                }
-            }
 
-            ImportStatus.finish()
-            Result.success(
+                existing.type != TRACK_TYPE_LOCAL -> skipped += 1
+
+                unchanged(existing, item, tree, summary.rootName) -> {
+                    withContext(Dispatchers.IO) {
+                        MusicGraph.repository.markLocalTrackSeen(existing.id, scanToken)
+                    }
+                    skipped += 1
+                }
+
+                withContext(Dispatchers.IO) {
+                    updateInPlace(
+                        existing,
+                        item,
+                        tree,
+                        summary.rootName,
+                        scanToken
+                    )
+                } -> updated += 1
+
+                else -> failed += 1
+            }
+            ImportStatus.update {
+                it.copy(added = added, updated = updated, skipped = skipped, failed = failed)
+            }
+            setProgress(
                 workDataOf(
-                    KEY_ADDED to added,
-                    KEY_SKIPPED to skipped,
-                    KEY_FAILED to failed
+                    KEY_DONE to index + 1,
+                    KEY_TOTAL to files.size,
+                    KEY_ADDED to added
                 )
             )
-        } catch (cancelled: CancellationException) {
-            ImportStatus.finish(string(R.string.pm_import_cancelled))
-            throw cancelled
-        } catch (error: Exception) {
-            ImportStatus.finish(error.message ?: string(R.string.pm_import_failed))
-            Result.failure(
-                workDataOf(KEY_ERROR to (error.message ?: string(R.string.pm_import_failed)))
-            )
+            if ((index + 1) % 5 == 0 || index == files.lastIndex) {
+                refreshForeground(
+                    index + 1,
+                    files.size,
+                    item.displayName
+                )
+            }
         }
+
+        val missing = withContext(Dispatchers.IO) {
+            MusicGraph.repository.finishLocalScan(tree, scanToken)
+        }
+        ImportStatus.update { it.copy(missing = missing, running = false, finished = true) }
+        return Result.success(
+            workDataOf(
+                KEY_ADDED to added,
+                KEY_UPDATED to updated,
+                KEY_SKIPPED to skipped,
+                KEY_MISSING to missing,
+                KEY_FAILED to failed
+            )
+        )
     }
 
-    private suspend fun importSingle(uri: Uri): Result {
+    private suspend fun scanSingle(uri: Uri): Result {
         val item = withContext(Dispatchers.IO) { readDocumentInfo(uri) }
             ?: return fail(string(R.string.pm_import_error_no_file))
         ImportStatus.update {
             it.copy(total = 1, current = 1, currentName = item.displayName)
         }
-        return try {
-            val alreadyImported = MusicGraph.repository.findBySourceUri(item.uri) != null
-            val added = when {
-                alreadyImported -> 0
-                withContext(Dispatchers.IO) { importOne(item) } -> 1
-                else -> 0
+        val existing = withContext(Dispatchers.IO) {
+            MusicGraph.repository.findBySourceUri(item.uri)
+        }
+        val fallbackAlbum = string(R.string.pm_local_music)
+        val added: Int
+        val updated: Int
+        val skipped: Int
+        when {
+            existing == null -> {
+                val ok = withContext(Dispatchers.IO) {
+                    insertInPlace(item, null, null, 0L, fallbackAlbum)
+                }
+                added = if (ok) 1 else 0
+                updated = 0
+                skipped = 0
             }
-            val skipped = if (alreadyImported) 1 else 0
-            val failed = if (!alreadyImported && added == 0) 1 else 0
-            ImportStatus.update {
-                it.copy(added = added, skipped = skipped, failed = failed)
+
+            existing.type != TRACK_TYPE_LOCAL -> {
+                added = 0
+                updated = 0
+                skipped = 1
             }
-            ImportStatus.finish(
-                if (failed > 0) string(R.string.pm_import_failed) else null
+
+            unchanged(existing, item, null, null) -> {
+                added = 0
+                updated = 0
+                skipped = 1
+            }
+
+            else -> {
+                val ok = withContext(Dispatchers.IO) {
+                    updateInPlace(existing, item, null, null, 0L, fallbackAlbum)
+                }
+                added = 0
+                updated = if (ok) 1 else 0
+                skipped = 0
+            }
+        }
+        val failed = if (added == 0 && updated == 0 && skipped == 0) 1 else 0
+        ImportStatus.update {
+            it.copy(
+                added = added,
+                updated = updated,
+                skipped = skipped,
+                failed = failed,
+                running = false,
+                finished = true
             )
-            if (failed > 0) {
-                Result.failure(workDataOf(KEY_ERROR to string(R.string.pm_import_failed)))
-            } else {
-                Result.success(
-                    workDataOf(KEY_ADDED to added, KEY_SKIPPED to skipped, KEY_FAILED to 0)
+        }
+        return if (failed > 0) {
+            val message = string(R.string.pm_scan_failed)
+            ImportStatus.finish(message)
+            Result.failure(workDataOf(KEY_ERROR to message))
+        } else {
+            Result.success(
+                workDataOf(
+                    KEY_ADDED to added,
+                    KEY_UPDATED to updated,
+                    KEY_SKIPPED to skipped,
+                    KEY_FAILED to 0
                 )
-            }
-        } catch (cancelled: CancellationException) {
-            ImportStatus.finish(string(R.string.pm_import_cancelled))
-            throw cancelled
-        } catch (error: Exception) {
-            ImportStatus.finish(error.message ?: string(R.string.pm_import_failed))
-            Result.failure(
-                workDataOf(KEY_ERROR to (error.message ?: string(R.string.pm_import_failed)))
             )
         }
     }
@@ -166,18 +245,30 @@ class LocalImportWorker(
         val resolver = applicationContext.contentResolver
         var displayName: String? = null
         var size: Long? = null
+        var modified = 0L
         runCatching {
             resolver.query(
                 uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                arrayOf(
+                    OpenableColumns.DISPLAY_NAME,
+                    OpenableColumns.SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                ),
                 null,
                 null,
                 null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     displayName = cursor.getString(0)
-                    if (!cursor.isNull(1)) {
+                    if (cursor.getColumnIndex(OpenableColumns.SIZE) >= 0 && !cursor.isNull(1)) {
                         size = cursor.getLong(1)
+                    }
+                    if (cursor.getColumnIndex(
+                            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                        ) >= 0 &&
+                        !cursor.isNull(2)
+                    ) {
+                        modified = cursor.getLong(2)
                     }
                 }
             }
@@ -194,123 +285,193 @@ class LocalImportWorker(
             displayName = name,
             size = size,
             mimeType = mime,
-            folderName = string(R.string.pm_local_music)
+            folderName = "",
+            relativePath = "",
+            lastModified = modified
         )
     }
 
-    private fun collectFiles(treeUri: Uri): List<ScannedAudio> {
-        val result = ArrayList<ScannedAudio>()
-        try {
-            FolderScanner(applicationContext).scan(treeUri) { item ->
-                if (isStopped) {
-                    false
-                } else {
-                    result.add(item)
-                    true
-                }
-            }
-        } catch (error: SecurityException) {
-            throw IllegalStateException(string(R.string.pm_import_error_no_permission), error)
+    /**
+     * True when the indexed row already points at the same document with the same size and
+     * modification time. Rows copied by older versions have an app-private media path and are
+     * migrated to the in-place document by [updateInPlace] instead.
+     */
+    private fun unchanged(
+        existing: TrackEntity,
+        item: ScannedAudio,
+        treeUri: String?,
+        rootName: String?
+    ): Boolean {
+        if (existing.mediaUri != item.uri) {
+            return false
         }
-        return result
+        if (treeUri != null) {
+            if (existing.treeUri != treeUri ||
+                existing.rootName != rootName ||
+                existing.relativePath.orEmpty() != item.relativePath
+            ) {
+                return false
+            }
+        }
+        return existing.fileSize == (item.size ?: 0L) &&
+            existing.sourceModifiedAt == item.lastModified &&
+            (item.mimeType == null || existing.mimeType == item.mimeType)
     }
 
-    private suspend fun importOne(item: ScannedAudio): Boolean {
-        val name = safeName(item.displayName)
-        val hash = Math.abs(item.uri.hashCode()).toString(16)
-        val extension = extensionOf(item)
-        val destination = File(MusicGraph.repository.musicDir, "${name}_$hash.$extension")
-        val temp = File(destination.absolutePath + ".part")
-        return try {
-            val opened = applicationContext.contentResolver.openInputStream(Uri.parse(item.uri))
-                ?: return false
-            opened.use { input ->
-                temp.outputStream().use { output ->
-                    input.copyTo(output, DEFAULT_BUFFER_SIZE * 4)
-                }
-            }
-            if (isStopped) {
-                temp.delete()
-                return false
-            }
-            if (!temp.renameTo(destination)) {
-                temp.copyTo(destination, overwrite = true)
-                temp.delete()
-            }
-            val metadata = AudioMetadataReader.read(
-                destination,
-                fallbackTitle = item.displayName.substringBeforeLast('.')
-                    .ifBlank { string(R.string.pm_untitled_song) },
-                fallbackAlbum = item.folderName.ifBlank { string(R.string.pm_local_music) },
-                fallbackArtist = string(R.string.pm_unknown_artist)
+    private suspend fun insertInPlace(
+        item: ScannedAudio,
+        treeUri: String?,
+        rootName: String?,
+        scanToken: Long,
+        fallbackAlbumOverride: String? = null
+    ): Boolean {
+        val prepared = prepare(item, rootName, null, fallbackAlbumOverride)
+        val id = try {
+            MusicGraph.repository.insertLocalTrack(
+                prepared.toTrack(item, treeUri, rootName, scanToken)
             )
-            val artworkPath = saveArtwork(item.uri, metadata.artwork)
-            val id = MusicGraph.repository.insertLocalTrack(
-                TrackEntity(
-                    identity = "local|${item.uri}",
-                    type = TRACK_TYPE_LOCAL,
-                    title = metadata.title ?: destination.nameWithoutExtension,
-                    artist = metadata.artist ?: string(R.string.pm_unknown_artist),
-                    album = metadata.album ?: string(R.string.pm_local_music),
-                    durationMs = metadata.durationMs,
-                    artworkUri = artworkPath,
-                    mediaUri = destination.absolutePath,
-                    sourceUri = item.uri,
-                    mimeType = item.mimeType,
-                    fileSize = destination.length(),
-                    addedAt = System.currentTimeMillis()
-                )
-            )
-            if (id <= 0) {
-                destination.delete()
-                artworkPath?.let { File(it).delete() }
-                return false
-            }
-            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            temp.delete()
-            destination.delete()
+            -1L
+        }
+        return if (id > 0) {
+            true
+        } else {
+            prepared.newArtworkPath?.let { runCatching { File(it).delete() } }
             false
         }
     }
+
+    private suspend fun updateInPlace(
+        existing: TrackEntity,
+        item: ScannedAudio,
+        treeUri: String?,
+        rootName: String?,
+        scanToken: Long,
+        fallbackAlbumOverride: String? = null
+    ): Boolean {
+        val prepared = prepare(item, rootName, existing.artworkUri, fallbackAlbumOverride)
+        val keepTree = treeUri ?: existing.treeUri
+        val keepRoot = rootName ?: existing.rootName
+        val keepPath = if (treeUri != null) item.relativePath else existing.relativePath
+        val keepScanToken = if (treeUri != null) scanToken else existing.lastScannedAt
+        val updated = prepared.toTrack(item, keepTree, keepRoot, keepScanToken)
+            .copy(
+                id = existing.id,
+                identity = existing.identity,
+                type = existing.type,
+                addedAt = existing.addedAt,
+                lastPlayedAt = existing.lastPlayedAt,
+                playCount = existing.playCount,
+                isFavorite = existing.isFavorite,
+                downloadState = existing.downloadState,
+                downloadProgress = existing.downloadProgress,
+                downloadError = existing.downloadError,
+                sourceUri = existing.sourceUri ?: item.uri,
+                serviceId = existing.serviceId,
+                thumbnailUrl = existing.thumbnailUrl,
+                relativePath = keepPath
+            )
+        return try {
+            MusicGraph.repository.replaceLocalTrack(existing, updated)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (prepared.newArtworkPath != existing.artworkUri) {
+                prepared.newArtworkPath?.let { runCatching { File(it).delete() } }
+            }
+            false
+        }
+    }
+
+    private fun prepare(
+        item: ScannedAudio,
+        rootName: String?,
+        existingArtwork: String?,
+        fallbackAlbumOverride: String? = null
+    ): PreparedLocal {
+        val fallbackTitle = item.displayName.substringBeforeLast('.')
+            .ifBlank { string(R.string.pm_untitled_song) }
+        val folderAlbum = fallbackAlbumOverride
+            ?: item.folderName.ifBlank { rootName.orEmpty() }
+            .ifBlank { string(R.string.pm_local_music) }
+        val metadata = AudioMetadataReader.read(
+            applicationContext,
+            Uri.parse(item.uri),
+            fallbackTitle = fallbackTitle,
+            fallbackAlbum = folderAlbum,
+            fallbackArtist = string(R.string.pm_unknown_artist)
+        )
+        val bits = metadata.bitrateBps.takeIf { it > 0 }
+            ?: LocalLibraryMetadata.estimateBitrateBps(item.size ?: 0L, metadata.durationMs)
+        val newArtwork = saveArtwork(item.uri, metadata.artwork)
+        val artwork = newArtwork ?: existingArtwork
+        return PreparedLocal(
+            title = metadata.title ?: fallbackTitle,
+            artist = metadata.artist ?: string(R.string.pm_unknown_artist),
+            album = metadata.album ?: folderAlbum,
+            durationMs = metadata.durationMs,
+            artworkUri = artwork,
+            bitrateBps = bits,
+            fileSize = item.size ?: 0L,
+            mimeType = item.mimeType,
+            newArtworkPath = newArtwork
+        )
+    }
+
+    private fun PreparedLocal.toTrack(
+        item: ScannedAudio,
+        treeUri: String?,
+        rootName: String?,
+        scanToken: Long
+    ): TrackEntity = TrackEntity(
+        identity = "local|${item.uri}",
+        type = TRACK_TYPE_LOCAL,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        artworkUri = artworkUri,
+        mediaUri = item.uri,
+        sourceUri = item.uri,
+        mimeType = mimeType,
+        fileSize = fileSize,
+        addedAt = System.currentTimeMillis(),
+        treeUri = treeUri,
+        relativePath = item.relativePath,
+        rootName = rootName,
+        bitrateBps = bitrateBps,
+        isMissing = false,
+        sourceModifiedAt = item.lastModified,
+        lastScannedAt = scanToken
+    )
 
     private fun saveArtwork(sourceUri: String, bytes: ByteArray?): String? {
         if (bytes == null || !AudioMetadataReader.isValidImage(bytes)) {
             return null
         }
         return runCatching {
-            val hash = Math.abs(sourceUri.hashCode()).toString(16)
-            val file = File(MusicGraph.repository.artworkDir, "art_$hash.jpg")
+            val digest = MessageDigest.getInstance("SHA-1").digest(sourceUri.toByteArray())
+            val hash = digest.take(10).joinToString("") { "%02x".format(it) }
+            val file = File(MusicGraph.repository.artworkDir, "art_local_$hash.jpg")
             file.writeBytes(bytes)
             file.absolutePath
         }.getOrNull()
     }
 
-    private fun safeName(displayName: String): String {
-        val base = displayName.substringBeforeLast('.').ifBlank { "track" }
-        return base.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").take(60).trim()
+    private suspend fun refreshForeground(current: Int, total: Int, name: String) {
+        runCatching {
+            setForeground(
+                foregroundInfo(current, total, name, indeterminate = false)
+            )
+        }
     }
 
     private fun string(resId: Int): String =
         org.schabi.newpipe.music.data.MusicLocale.localized(applicationContext)
             .getString(resId)
-
-    private fun extensionOf(item: ScannedAudio): String {
-        val fromName = item.displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        if (fromName.isNotBlank() && fromName.length <= 5) {
-            return fromName
-        }
-        return when (item.mimeType?.lowercase(Locale.ROOT)) {
-            "audio/flac", "audio/x-flac" -> "flac"
-            "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
-            "audio/mpeg" -> "mp3"
-            "audio/ogg" -> "ogg"
-            "audio/opus" -> "opus"
-            "audio/wav", "audio/x-wav" -> "wav"
-            "audio/aac" -> "aac"
-            else -> "mp3"
-        }
-    }
 
     private fun fail(message: String): Result {
         ImportStatus.finish(message)
@@ -365,6 +526,18 @@ class LocalImportWorker(
         }
     }
 
+    private data class PreparedLocal(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val artworkUri: String?,
+        val bitrateBps: Int,
+        val fileSize: Long,
+        val mimeType: String?,
+        val newArtworkPath: String?
+    )
+
     companion object {
         const val UNIQUE_NAME = "pipemusic-local-import"
         const val KEY_TREE_URI = "tree_uri"
@@ -372,7 +545,9 @@ class LocalImportWorker(
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_ADDED = "added"
+        const val KEY_UPDATED = "updated"
         const val KEY_SKIPPED = "skipped"
+        const val KEY_MISSING = "missing"
         const val KEY_FAILED = "failed"
         const val KEY_ERROR = "error"
 
