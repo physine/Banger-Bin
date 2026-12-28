@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.R
+import org.schabi.newpipe.music.download.DownloadPathTemplate
+import org.schabi.newpipe.music.download.DownloadRuleKeys
+import org.schabi.newpipe.music.download.DownloadRuleResolver
 import org.schabi.newpipe.music.quality.PlaybackSource
 import org.schabi.newpipe.music.quality.SourcePriorityResolver
 
@@ -64,6 +67,27 @@ class MusicPreferences(context: Context) {
 
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_QUALITY, "high") ?: "high")
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
+
+    private val _downloadAudioTemplate = MutableStateFlow(
+        prefs.getString(KEY_AUDIO_TEMPLATE, DownloadPathTemplate.DEFAULT_AUDIO)
+            ?: DownloadPathTemplate.DEFAULT_AUDIO
+    )
+    val downloadAudioTemplate: StateFlow<String> = _downloadAudioTemplate.asStateFlow()
+
+    private val _downloadVideoTemplate = MutableStateFlow(
+        prefs.getString(KEY_VIDEO_TEMPLATE, DownloadPathTemplate.DEFAULT_VIDEO)
+            ?: DownloadPathTemplate.DEFAULT_VIDEO
+    )
+    val downloadVideoTemplate: StateFlow<String> = _downloadVideoTemplate.asStateFlow()
+
+    private val _askWhereToDownload = MutableStateFlow(
+        prefs.getBoolean(KEY_ASK_WHERE_DOWNLOAD, false)
+    )
+    val askWhereToDownload: StateFlow<Boolean> = _askWhereToDownload.asStateFlow()
+
+    private val _downloadRules = MutableStateFlow(readDownloadRules())
+    /** Sparse overrides keyed by [DownloadRuleKeys] (playlist, playlist name, channel). */
+    val downloadRules: StateFlow<Map<String, String>> = _downloadRules.asStateFlow()
 
     private val _preferredService = MutableStateFlow(prefs.getInt(KEY_SERVICE, 0))
     val preferredService: StateFlow<Int> = _preferredService.asStateFlow()
@@ -146,6 +170,75 @@ class MusicPreferences(context: Context) {
     fun setDownloadQuality(quality: String) {
         prefs.edit().putString(KEY_QUALITY, quality).apply()
         _downloadQuality.value = quality
+    }
+
+    fun setDownloadAudioTemplate(template: String) {
+        val clean = template.trim()
+        prefs.edit().putString(KEY_AUDIO_TEMPLATE, clean).apply()
+        _downloadAudioTemplate.value = clean
+    }
+
+    fun setDownloadVideoTemplate(template: String) {
+        val clean = template.trim()
+        prefs.edit().putString(KEY_VIDEO_TEMPLATE, clean).apply()
+        _downloadVideoTemplate.value = clean
+    }
+
+    fun setAskWhereToDownload(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ASK_WHERE_DOWNLOAD, enabled).apply()
+        _askWhereToDownload.value = enabled
+    }
+
+    fun setDownloadRule(key: String, template: String?) {
+        val next = _downloadRules.value.toMutableMap()
+        val clean = template?.trim()
+        if (clean.isNullOrEmpty()) {
+            next.remove(key)
+        } else {
+            next[key] = clean
+        }
+        persistDownloadRules(next)
+        _downloadRules.value = next.toMap()
+    }
+
+    fun clearDownloadRule(key: String) = setDownloadRule(key, null)
+
+    fun playlistDownloadRule(playlistId: Long): String? =
+        _downloadRules.value[DownloadRuleKeys.playlist(playlistId)]
+
+    fun channelDownloadRule(channelName: String): String? =
+        _downloadRules.value[DownloadRuleKeys.channel(channelName)]
+
+    /** Template used for a specific play or batch, applying rules in specificity order. */
+    fun resolveAudioTemplate(
+        playlistId: Long? = null,
+        playlistName: String? = null,
+        channelName: String? = null
+    ): String = DownloadRuleResolver.resolve(
+        defaultTemplate = _downloadAudioTemplate.value,
+        rules = _downloadRules.value,
+        playlistId = playlistId,
+        playlistName = playlistName,
+        channelName = channelName
+    )
+
+    private fun readDownloadRules(): Map<String, String> {
+        val raw = prefs.getString(KEY_DOWNLOAD_RULES, null) ?: return emptyMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            val result = LinkedHashMap<String, String>()
+            for (key in json.keys()) {
+                val value = json.optString(key, "").trim()
+                if (value.isNotEmpty()) {
+                    result[key] = value
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun persistDownloadRules(rules: Map<String, String>) {
+        prefs.edit().putString(KEY_DOWNLOAD_RULES, JSONObject(rules).toString()).apply()
     }
 
     fun setPreferredService(serviceId: Int) {
@@ -232,6 +325,10 @@ class MusicPreferences(context: Context) {
     private companion object {
         const val KEY_PRESET = "theme_preset"
         const val KEY_SOURCE_PRIORITY = "source_priority"
+        const val KEY_AUDIO_TEMPLATE = "download_audio_template"
+        const val KEY_VIDEO_TEMPLATE = "download_video_template"
+        const val KEY_ASK_WHERE_DOWNLOAD = "download_ask_where"
+        const val KEY_DOWNLOAD_RULES = "download_rules"
         const val KEY_SOURCE_OVERRIDE_PREFIX = "source_override_"
         const val KEY_CUSTOM_SEED = "theme_custom_seed"
         const val KEY_HAS_CUSTOM_SEED = "theme_has_custom_seed"

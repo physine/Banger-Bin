@@ -2,6 +2,7 @@ package org.schabi.newpipe.music.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
@@ -215,8 +216,9 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         path: String,
         size: Long,
         mime: String?,
-        artwork: String?
-    ) = trackDao.completeDownload(id, path, size, mime, artwork)
+        artwork: String?,
+        bitrateBps: Int = 0
+    ) = trackDao.completeDownload(id, path, size, mime, artwork, bitrateBps.coerceAtLeast(0))
 
     suspend fun recordPlayed(track: TrackEntity) {
         val now = System.currentTimeMillis()
@@ -291,7 +293,13 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
 
     suspend fun deleteTracks(tracks: List<TrackEntity>) {
         tracks.forEach { track ->
-            deleteOwnedFile(track.mediaUri)
+            if (track.type == TRACK_TYPE_STREAM) {
+                deleteDownloadedMedia(track.mediaUri)
+            } else {
+                // In-place local documents are user files and are never deleted here; old
+                // app-private copies created by pre-Phase-1 imports are cleaned up by this.
+                deleteOwnedFile(track.mediaUri)
+            }
             deleteOwnedFile(track.artworkUri)
             playlistDao.deleteEntriesForTrack(track.id)
         }
@@ -304,7 +312,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
      */
     suspend fun clearDownloads(ids: List<Long>) {
         getTracks(ids).filter { it.type == TRACK_TYPE_STREAM }.forEach { track ->
-            deleteOwnedFile(track.mediaUri)
+            deleteDownloadedMedia(track.mediaUri)
             if (track.artworkUri != track.thumbnailUrl) {
                 deleteOwnedFile(track.artworkUri)
             }
@@ -313,6 +321,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
                     mediaUri = null,
                     fileSize = 0,
                     mimeType = null,
+                    bitrateBps = 0,
                     artworkUri = track.thumbnailUrl,
                     downloadState = DOWNLOAD_NONE,
                     downloadProgress = 0,
@@ -382,6 +391,27 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
 
     fun isDownloaded(track: TrackEntity): Boolean =
         track.downloadState == DOWNLOAD_COMPLETED && hasLocalSource(track)
+
+    /**
+     * Deletes the audio of a downloaded stream. App-private files are only removed inside the
+     * owned music directory; documents written into a user-picked SAF tree are removed through
+     * the persisted tree grant. Rows of local, in-place documents never call this.
+     */
+    private fun deleteDownloadedMedia(path: String?) {
+        if (path.isNullOrBlank()) {
+            return
+        }
+        if (path.startsWith("content:")) {
+            val uri = Uri.parse(path)
+            runCatching {
+                DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+            }.onFailure {
+                runCatching { appContext.contentResolver.delete(uri, null, null) }
+            }
+            return
+        }
+        deleteOwnedFile(path)
+    }
 
     /** Deletes a file only when it lives inside the app owned music/artwork directories. */
     private fun deleteOwnedFile(path: String?) {

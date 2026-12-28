@@ -9,17 +9,17 @@ import java.util.Locale
  * platforms: users can reorder it in settings and a per-track/playlist override can move one
  * source to the front of the search.
  */
-enum class PlaybackSource(val key: String) {
-    LOCAL("local"),
-    BANDCAMP("bandcamp"),
-    SOUNDCLOUD("soundcloud"),
-    DEEZER("deezer"),
-    YOUTUBE("youtube"),
-    BILIBILI("bilibili"),
-    NICONICO("niconico"),
-    PEERTUBE("peertube"),
-    MEDIA_CCC("media_ccc"),
-    OTHER("other");
+enum class PlaybackSource(val key: String, val folderName: String) {
+    LOCAL("local", "Local"),
+    BANDCAMP("bandcamp", "Bandcamp"),
+    SOUNDCLOUD("soundcloud", "SoundCloud"),
+    DEEZER("deezer", "Deezer"),
+    YOUTUBE("youtube", "YouTube"),
+    BILIBILI("bilibili", "BiliBili"),
+    NICONICO("niconico", "Niconico"),
+    PEERTUBE("peertube", "PeerTube"),
+    MEDIA_CCC("media_ccc", "media.ccc.de"),
+    OTHER("other", "Online");
 
     companion object {
         val defaultPriority: List<PlaybackSource> = listOf(
