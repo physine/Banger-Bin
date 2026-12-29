@@ -222,6 +222,8 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     suspend fun setDownloadState(id: Long, state: Int, progress: Int, error: String?) =
         trackDao.updateDownloadState(id, state, progress, error)
 
+    suspend fun activeDownloadTracks(): List<TrackEntity> = trackDao.getActiveDownloads()
+
     suspend fun completeDownload(
         id: Long,
         path: String,

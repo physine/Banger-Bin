@@ -47,6 +47,10 @@ interface TrackDao {
     @Query("SELECT * FROM music_tracks WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<TrackEntity>
 
+    /** Rows the UI still considers queued or downloading, for startup reconciliation. */
+    @Query("SELECT * FROM music_tracks WHERE downloadState IN (1, 2) ORDER BY id")
+    suspend fun getActiveDownloads(): List<TrackEntity>
+
     @Query("SELECT * FROM music_tracks WHERE identity = :identity LIMIT 1")
     suspend fun findByIdentity(identity: String): TrackEntity?
 

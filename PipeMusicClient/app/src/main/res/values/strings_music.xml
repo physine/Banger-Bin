@@ -481,6 +481,7 @@
     <string name="pm_playlist_download_rule_sub">Leave blank to use the channel rule or global audio template.</string>
     <string name="pm_download_dest_saf">Saved to the selected folder. To change it, clear this download and download again.</string>
     <string name="pm_download_retry_action">Retry</string>
+    <string name="pm_download_error_interrupted">Download was interrupted. Tap retry to start it again.</string>
 
     <!-- Linked remote playlists -->
     <string name="pm_search_open_link">Open link</string>
