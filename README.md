@@ -1,10 +1,44 @@
 # Banger Bin
 
-Banger Bin is the personal app name for this music-first Android fork of PipeMusic, which is built
-on top of the PipePipe codebase. It keeps the multi-platform extraction and download engine, but
-replaces the video-oriented interface with a focused listening experience: search for music, stream
-audio, download tracks for offline use, add local folders in place, organize playlists, and
-personalize the interface with themes.
+> **GitHub:** [physine/Banger-Bin](https://github.com/physine/Banger-Bin)
+
+Banger Bin is a music-first Android fork of PipeMusic, which is built on top of the PipePipe
+codebase. It keeps the multi-platform extraction and download engine, but replaces the
+video-oriented interface with a focused listening experience: search for music, stream audio,
+download tracks for offline use, add local folders in place, organize playlists, and personalize
+the interface with themes.
+
+## Screenshots
+
+| Home | Full player |
+| :---: | :---: |
+| <img src="docs/images/screenshots/banger-bin-home.png" width="300" alt="Banger Bin Home with quick tiles, Discover rows and the mini-player"> | <img src="docs/images/screenshots/banger-bin-player.png" width="300" alt="Banger Bin full player with artwork, larger playback controls and in-app volume"> |
+
+## Highlights
+
+- **Music-first Android app** — dark Compose UI with a persistent mini-player, full-screen player,
+  queue editing, sleep timer, background playback, and an independent **in-app volume** that can go
+  quieter than the phone's minimum media volume.
+- **Multi-service streaming and downloads** — YouTube, SoundCloud, Bandcamp, BiliBili, Niconico,
+  PeerTube and media.ccc.de through the PipeMusicExtractor engine; configurable folder templates,
+  per-playlist/per-channel rules, sequential batch downloads, and failed-download retry/cleanup.
+- **Your own library** — local files indexed in place through the Storage Access Framework,
+  artist/album/genre browsing, liked songs, playlists, listening history, recently played/added,
+  genre filters, and local-first search.
+- **Discover** — Daily Mixes, Because You Played and Fresh for You built from listening history,
+  local library data and optional online ideas. Pull-to-refresh rotates recent artists/genres,
+  deprioritises owned songs and bypasses provider caches.
+- **Voice and text commands** — offline fast path plus an optional DeepSeek planner covering
+  playback, search, queue, volume, sleep, like, download/bin, any-artist playlists,
+  create-and-play, playlist/song CRUD, album browsing and album downloads. Includes previews,
+  undo, candidate choices, history and a tickable album picker.
+- **Album browsing and downloads** — say `show me albums from Skepta` and tick the releases to
+  download, or `download Skepta's Konnichiwa album` / multiple named albums, with album and track
+  counts confirmed before downloading.
+- **Themes** — nine presets, custom accent colour, light/dark/system/AMOLED modes, Android 12+
+  dynamic colour and optional artwork tinting.
+- **Privacy-conscious** — no backend server, social feed or audio upload; GPL-3.0. Optional
+  DeepSeek, Deezer and Last.fm lookups only happen when their features are used/configured.
 
 The repository, Gradle modules, package ID, sync format (`pipemusic.library`) and release channel
 retain the PipeMusic names for update compatibility and to keep upstream attribution clear; the
@@ -14,7 +48,7 @@ the upstream source for the extraction engine and much of the low-level platform
 ## Relationship to PipePipe and NewPipe
 
 ```text
-NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (personal app name)
+NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (app name)
 ```
 
 - **NewPipe** is the original libre YouTube/streaming client.
@@ -24,8 +58,8 @@ NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (personal app name)
   and playback/download primitives, while the user-facing Android app is a new Compose-based
   music player. Video playback, subscriptions, comments and channel pages are not exposed in the
   product UI.
-- **Banger Bin** is the personal display name of this PipeMusic fork. The underlying project,
-  package and sync protocol are still PipeMusic, and the app remains GPL-3.0.
+- **Banger Bin** is the display name of this PipeMusic fork. The underlying project, package and
+  sync protocol are still PipeMusic, and the app remains GPL-3.0.
 
 Banger Bin / this repository is **not affiliated with or endorsed by** the PipeMusic, PipePipe or
 NewPipe projects. The interface follows the general black/charcoal layout conventions of modern
@@ -85,15 +119,15 @@ English is the primary language of this repository. A Chinese companion document
   a bottom-sheet console with text, Android speech recognition, example chips and recent commands.
   An offline fast path handles playback/volume/sleep/like/bin/download/search and common
   playlist/mix phrasing; complex commands use the saved DeepSeek key to produce a strict,
-  allowlisted JSON plan. Commands can create a playlist for any artist, create-and-play it, and
-  perform playlist/song CRUD (open, rename, delete, add/remove, add from search, edit metadata,
-  delete). Destructive and large actions show a preview with track counts before Confirm;
-  playlists are deduplicated by Track ID and can be undone. Command history is stored in Room;
-  settings, including voice, AI parser and destructive-confirm toggles, live in the sheet.
+  allowlisted JSON plan. Commands can create a playlist for any artist, create-and-play it, perform
+  playlist/song CRUD (open, rename, delete, add/remove, add from search, edit metadata, delete),
+  and browse or download albums (by name, several names, or from a tickable list). Destructive and
+  large actions show a preview with track counts before Confirm; playlists are deduplicated by
+  Track ID and can be undone. Command history is stored in Room; settings, including voice, AI
+  parser, destructive-confirm toggles and the remaining monthly DeepSeek tokens, live in the sheet.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback, plus a persisted in-app playback volume independent
-  of the device's system media volume. Voice/text commands can also show an artist's albums in a
-  tickable list and download one, several, or the selected albums.
+  of the device's system media volume.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,
   light/dark/system/AMOLED modes, Android 12+ dynamic color, artwork tinting and persistent
   preferences. Dark mode uses neutral black surfaces so every accent keeps the same shell.
@@ -110,11 +144,12 @@ English is the primary language of this repository. A Chinese companion document
 
 ## Download
 
-Prebuilt APKs are published on the
-[releases page](https://github.com/maoruiQa/PipeMusic/releases). Pick `universal` if you are not
-sure which ABI your device uses, or the `arm64-v8a` build for most modern phones. Each release
-lists the signed `-release.apk` files first; the `-debug.apk` files are debug-signed builds from the
-same source tree and install as a separate app (`.debug` application ID).
+Prebuilt APKs, when published, are attached to the
+[releases page](https://github.com/physine/Banger-Bin/releases). Pick `universal` if you are not
+sure which ABI your device uses, or the `arm64-v8a` build for most modern phones. Signed
+`-release.apk` files are listed first; `-debug.apk` files are debug-signed builds from the same
+source tree and install as a separate app (`.debug` application ID). Until a release is published,
+build from source using [Build](#build).
 
 ## Features
 
@@ -149,23 +184,10 @@ same source tree and install as a separate app (`.debug` application ID).
 - Favorite tracks and browse listening history.
 - Control playback from the notification, lock screen or a wired/Bluetooth headset.
 
-## Screenshots
-
-| Home | Search |
-| :---: | :---: |
-| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with platform pills, quick-access tiles and recently played rails (pre-redesign screenshot)">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
-| **Library** | **Appearance** |
-| [<img src="docs/images/screenshots/03-library.png" width="300" alt="Library screen with song count, duration, storage, folder scanning and filters">](docs/images/screenshots/03-library.png) | [<img src="docs/images/screenshots/04-theme.png" width="300" alt="Theme screen with preset themes, custom accent color picker and appearance modes">](docs/images/screenshots/04-theme.png) |
-
-Screenshots are captured on a phone running the debug build. The status bar and gesture bar are
-cropped. The screenshots above predate the Spotify-inspired shell, folder tree, quality badge and
-download-path settings, so those newer controls are described in text rather than shown here. See
-[docs/FEATURES.md](docs/FEATURES.md) for the current screens and behaviours.
-
 ## Project layout
 
 ```text
-PipeMusic/                 # repository root; see the note below
+Banger-Bin/                # repository root; see the note below
 ├── PipeMusicClient/       # Android app, Compose UI, music services
 │   ├── app/
 │   └── gradle/
@@ -178,7 +200,7 @@ The module directories in this fork are `PipeMusicClient` and `PipeMusicExtracto
 already have an older clone, use these new directory names (or rename the old directories) before
 running the build. The name of the enclosing checkout directory does not matter to Gradle; it can
 still be the upstream name `PipePipe` in an existing working copy. A fresh clone can use
-`PipeMusic` as the checkout directory name.
+`Banger-Bin` as the checkout directory name.
 
 The Android client includes the new music implementation in:
 
