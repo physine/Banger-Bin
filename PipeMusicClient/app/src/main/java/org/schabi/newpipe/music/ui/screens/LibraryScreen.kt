@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -71,6 +72,8 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.commands.CommandLibraryFilter
+import org.schabi.newpipe.music.commands.CommandLibraryFilterMatcher
 import org.schabi.newpipe.music.data.library.ArtistSummary
 import org.schabi.newpipe.music.data.library.GenreSummary
 import org.schabi.newpipe.music.local.FolderTreeEntry
@@ -138,7 +141,10 @@ fun LibraryScreen(
     genres: List<GenreSummary> = emptyList(),
     onOpenArtist: (Long) -> Unit = {},
     onOpenGenre: (Long) -> Unit = {},
-    genresByTrack: Map<Long, List<String>> = emptyMap()
+    genresByTrack: Map<Long, List<String>> = emptyMap(),
+    onOpenCommand: () -> Unit = {},
+    commandFilter: CommandLibraryFilter? = null,
+    onClearCommandFilter: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -153,22 +159,48 @@ fun LibraryScreen(
     var showSearch by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var genreFilter by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(filter) {
+    LaunchedEffect(filter, commandFilter) {
         genreFilter = null
+        if (commandFilter != null) {
+            query = ""
+            showSearch = false
+        }
     }
 
     val offline = tracks.filter {
         it.type == TRACK_TYPE_LOCAL || it.downloadState == DOWNLOAD_COMPLETED
     }
-    val filtered = remember(tracks, filter, sort, query) {
-        val base = when (filter) {
+    val commandFiltered = remember(tracks, commandFilter, genresByTrack) {
+        commandFilter?.let { filter ->
+            val now = System.currentTimeMillis()
+            val artistIds = if (filter is CommandLibraryFilter.ArtistsNotPlayed) {
+                CommandLibraryFilterMatcher.artistsNotPlayedTrackIds(tracks, filter.days, now)
+            } else {
+                null
+            }
+            tracks.filter { track ->
+                if (filter is CommandLibraryFilter.ArtistsNotPlayed) {
+                    track.id in artistIds.orEmpty()
+                } else {
+                    CommandLibraryFilterMatcher.matches(
+                        track = track,
+                        filter = filter,
+                        genres = genresByTrack[track.id].orEmpty(),
+                        now = now
+                    )
+                }
+            }
+        }
+    }
+    val filtered = remember(tracks, filter, sort, query, commandFiltered) {
+        val base = (commandFiltered ?: when (filter) {
             LibraryFilter.ALL -> offline
             LibraryFilter.LOCAL -> offline.filter { it.type == TRACK_TYPE_LOCAL }
             LibraryFilter.DOWNLOADED -> offline.filter { it.downloadState == DOWNLOAD_COMPLETED }
             LibraryFilter.RECENT -> offline
             LibraryFilter.FAVORITES -> tracks.filter { it.isFavorite }
             LibraryFilter.FOLDERS, LibraryFilter.ARTISTS, LibraryFilter.GENRES -> emptyList()
-        }.filter {
+        }).filter {
             query.isBlank() ||
                 it.title.contains(query, true) ||
                 it.artist.contains(query, true) ||
@@ -246,6 +278,33 @@ fun LibraryScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        if (commandFilter != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.pm_command_filter_active,
+                            commandFilter.label
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onClearCommandFilter) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.pm_action_clear),
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -254,6 +313,13 @@ fun LibraryScreen(
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = onOpenCommand) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = stringResource(R.string.pm_command_title),
+                        tint = colors.onSurface
+                    )
+                }
                 if (activeDownloads > 0) {
                     IconButton(onClick = onOpenDownloads) {
                         Icon(

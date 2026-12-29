@@ -1,0 +1,238 @@
+package org.schabi.newpipe.music.commands
+
+import kotlinx.coroutines.CancellationException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import org.schabi.newpipe.music.data.MusicPreferences
+import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.enrichment.DeepSeekClient
+import org.schabi.newpipe.music.enrichment.DeepSeekKeyStore
+import org.schabi.newpipe.music.enrichment.DeepSeekTaxonomy
+import org.schabi.newpipe.music.enrichment.executeDeepSeekRequest
+import java.util.Locale
+
+data class CommandAiContext(
+    val currentTrack: TrackEntity? = null,
+    val sources: List<String> = listOf("YouTube", "SoundCloud", "Bandcamp", "Local"),
+    val installedPlugins: List<String> = emptyList()
+)
+
+/**
+ * Turns commands that the offline fast path cannot parse into a strict CommandPlan using the
+ * existing DeepSeek API key. Only command text and minimal metadata are sent; audio and file
+ * paths never leave the phone. Invalid output is rejected instead of executed.
+ */
+class CommandAiPlanner(
+    private val keyStore: DeepSeekKeyStore,
+    private val preferences: MusicPreferences
+) {
+    private val localParser = CommandLocalParser()
+
+    suspend fun plan(raw: String, context: CommandAiContext): CommandParseOutcome {
+        if (!preferences.commandAiEnabled.value) {
+            return CommandParseOutcome.NeedsAi(
+                "That command needs the AI parser, which is turned off in Command settings."
+            )
+        }
+        val apiKey = keyStore.read()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return CommandParseOutcome.NeedsAi(
+                "That command needs the AI parser. Add a DeepSeek API key in Profile → " +
+                    "Metadata enrichment."
+            )
+        val cap = preferences.deepseekMonthlyTokenCap.value
+        if (cap <= 0L || preferences.deepseekTokensUsedThisMonth() >= cap) {
+            return CommandParseOutcome.Error("The monthly DeepSeek token cap has been reached.")
+        }
+        val model = preferences.deepseekModel.value.trim().ifEmpty { "deepseek-chat" }
+        val system = buildString {
+            appendLine(
+                "You are Banger Bin's in-app music command planner. Return ONLY one valid JSON " +
+                    "object, no prose and no markdown. Use this exact schema:"
+            )
+            appendLine(
+                """{"intent":"CREATE_PLAYLIST|PLAY|QUEUE|SEARCH|BIN_TRACK|DOWNLOAD|MIX|""".trimEnd() +
+                    """FILTER_LIBRARY|TAG|RADIO|SLEEP_TIMER|UNKNOWN","params":{"""
+            )
+            appendLine(
+                """"playlistName":"string|null","artist":"string|null","title":"string|null","""
+            )
+            appendLine(
+                """"genre":"string|null","versionTags":["Slowed"],"source":"YOUTUBE|SOUNDCLOUD|"""
+            )
+            appendLine(
+                """BANDCAMP|LOCAL|null","durationMinutes":0,"trackCount":0,"mood":"gym|focus|sleep|"""
+            )
+            appendLine(
+                """"party|null","sort":"TOP|RECENT|LIKED|null","query":"string|null","""
+            )
+            appendLine(""""rawCommand":"the original command"},"requiresConfirmation":true,""")
+            appendLine(""""confidence":0.0}""")
+            appendLine("Rules:")
+            appendLine("- intent must be one of the listed intents only.")
+            appendLine("- Never return URLs, file paths, track ids or invented metadata.")
+            appendLine("- FORMAT: genre must be from the canonical genre whitelist below.")
+            appendLine(
+                "- versionTags must be from: " +
+                    DeepSeekTaxonomy.VERSION_TAG_WHITELIST.joinToString(", ")
+            )
+            appendLine("- source is null unless the user explicitly asked for a source.")
+            appendLine(
+                "- If the user asks for no slowed/remix/live versions, set versionTags to [] " +
+                    "and keep the exclusion wording out of query; the app handles exclusions."
+            )
+            appendLine("- requiresConfirmation=true for playlist/mix/bin/delete/large operations.")
+            appendLine("- confidence is 0..1; set UNKNOWN with confidence<0.6 when unsure.")
+            appendLine("- The app resolves artist/title against the library and extractor. " +
+                "Use query for a free-text search request.")
+            appendLine("- CREATE_PLAYLIST for an artist's top songs: set artist and sort TOP; " +
+                "leave playlistName null unless the user named it. Default trackCount is 20.")
+            appendLine("- MIX: set mood, durationMinutes, trackCount and versionTags as requested.")
+            appendLine("- FILTER_LIBRARY: put the filter in query, for example 'lossless', " +
+                "'missing genre', 'liked', 'downloaded 7 days' or 'artists not played 90 days'.")
+            appendLine("- BIN_TRACK: use query 'current' for the current track. If the user also " +
+                "asks to download a FLAC/lossless version, keep intent BIN_TRACK and set source to " +
+                "BANDCAMP when they named it; the app merges the download step from the wording.")
+            appendLine("- TAG: set genre and/or versionTags. RADIO: use query 'current' or " +
+                "artist/title. SLEEP_TIMER: durationMinutes > 0 sets it, 0 cancels it.")
+            appendLine("- PLAY/QUEUE/SEARCH: set query/artist/title, versionTags, source, shuffle " +
+                "and queueNext when the wording asks for them.")
+        }
+        val user = JSONObject()
+            .put("command", raw)
+            .put("context", JSONObject().apply {
+                put("currentTrack", context.currentTrack?.let { track ->
+                    JSONObject()
+                        .put("title", track.title)
+                        .put("artist", track.primaryArtistName ?: track.artist)
+                        .put("durationMs", track.durationMs)
+                } ?: JSONObject.NULL)
+                put("availableSources", JSONArray(context.sources))
+                put("genres", JSONArray(DeepSeekTaxonomy.GENRE_WHITELIST))
+                put("installedPlugins", JSONArray(context.installedPlugins))
+            })
+            .toString()
+        val payload = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.1)
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", user))
+            )
+            .toString()
+        val request = Request.Builder()
+            .url(DeepSeekClient.ENDPOINT)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", JSON_MEDIA_TYPE.toString())
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val content = try {
+            executeDeepSeekRequest(DeepSeekClient.defaultHttpClient, request).use { response ->
+                if (!response.isSuccessful) {
+                    return CommandParseOutcome.Error(
+                        "The AI command parser is unavailable right now (HTTP ${response.code})."
+                    )
+                }
+                val body = response.body?.string() ?: return CommandParseOutcome.Error(
+                    "The AI command parser returned no response."
+                )
+                val json = JSONObject(body)
+                val tokens = json.optJSONObject("usage")?.optLong("total_tokens", 0L) ?: 0L
+                if (tokens > 0L) {
+                    preferences.addDeepseekTokens(tokens)
+                }
+                json.optJSONArray("choices")
+                    ?.optJSONObject(0)?.optJSONObject("message")
+                    ?.optString("content", "")
+                    ?: ""
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return CommandParseOutcome.Error(
+                "Could not reach the AI command parser. Check your connection."
+            )
+        }
+        val plan = parsePlan(content, raw) ?: return CommandParseOutcome.Error(
+            "The AI parser returned a command I couldn't safely execute."
+        )
+        return CommandParseOutcome.Plan(plan, CommandSource.DEEPSEEK)
+    }
+
+    private fun parsePlan(content: String, raw: String): CommandPlan? {
+        val jsonText = extractJsonObject(content) ?: return null
+        val decoded = CommandPlanJson.decode(jsonText, fallbackRawCommand = raw, aiOnly = true)
+            ?: return null
+        val params = decoded.params
+        val source = params.source?.trim()?.uppercase(Locale.ROOT)?.let { value ->
+            if (value in ALLOWED_SOURCES) value else null
+        }
+        val sort = params.sort?.trim()?.uppercase(Locale.ROOT)?.let { value ->
+            if (value in ALLOWED_SORTS) value else null
+        }
+        val mood = params.mood?.trim()?.lowercase(Locale.ROOT)?.let { value ->
+            if (value in ALLOWED_MOODS) value else null
+        }
+        val genre = params.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+            DeepSeekTaxonomy.canonicalGenre(value) ?: value
+        }
+        val versionTags = DeepSeekTaxonomy.normalizeVersionTags(params.versionTags).tags
+        val exclusions = localParser.exclusionTags(raw)
+            .plus(params.excludeVersionTags)
+            .flatMap { tag ->
+                when (tag) {
+                    "Slowed + Reverb" -> listOf("Slowed", "Reverb")
+                    else -> listOf(tag)
+                }
+            }
+            .distinct()
+        val lossless = params.lossless ||
+            Regex("(?i)\\b(flac|lossless)\\b").containsMatchIn(raw)
+        val cleaned = decoded.copy(
+            params = params.copy(
+                source = source,
+                sort = sort,
+                mood = mood,
+                genre = genre,
+                versionTags = versionTags,
+                excludeVersionTags = exclusions,
+                excludeRepeats = params.excludeRepeats || localParser.excludesRepeats(raw),
+                lossless = lossless,
+                rawCommand = raw
+            )
+        )
+        return cleaned
+    }
+
+    private fun extractJsonObject(content: String): String? {
+        var text = content.trim()
+        if (text.startsWith("```")) {
+            text = text.removePrefix("```")
+            if (text.startsWith("json", ignoreCase = true)) {
+                text = text.substring(4)
+            }
+            if (text.endsWith("```")) {
+                text = text.removeSuffix("```")
+            }
+            text = text.trim()
+        }
+        if (text.startsWith("{")) {
+            return text
+        }
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        return if (start >= 0 && end > start) text.substring(start, end + 1) else null
+    }
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        val ALLOWED_SOURCES = setOf("YOUTUBE", "SOUNDCLOUD", "BANDCAMP", "LOCAL")
+        val ALLOWED_SORTS = setOf("TOP", "RECENT", "LIKED")
+        val ALLOWED_MOODS = setOf("gym", "focus", "sleep", "party")
+    }
+}

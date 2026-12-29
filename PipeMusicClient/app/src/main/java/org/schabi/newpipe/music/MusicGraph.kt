@@ -10,6 +10,7 @@ import org.schabi.newpipe.music.data.library.AudioFileRepository
 import org.schabi.newpipe.music.data.library.LibraryQueryRepository
 import org.schabi.newpipe.music.data.library.PlaylistRepository
 import org.schabi.newpipe.music.data.library.TrackRepository
+import org.schabi.newpipe.music.commands.CommandEngine
 import org.schabi.newpipe.music.discovery.DiscoveryRepository
 import org.schabi.newpipe.music.discovery.LastFmKeyStore
 import org.schabi.newpipe.music.enrichment.DeepSeekKeyStore
@@ -55,6 +56,9 @@ object MusicGraph {
     @SuppressLint("StaticFieldLeak") // Holds the application context for the process-wide cache.
     lateinit var discovery: DiscoveryRepository
         private set
+    @SuppressLint("StaticFieldLeak") // Holds the application context for the command engine.
+    lateinit var commands: CommandEngine
+        private set
 
     fun init(context: Context) {
         if (initialized) {
@@ -85,6 +89,15 @@ object MusicGraph {
                 preferences = preferences,
                 deepSeekKeyStore = deepseekKeys,
                 lastFmKeyStore = lastfmKeys
+            )
+            commands = CommandEngine(
+                context = appContext,
+                db = database,
+                repository = repository,
+                search = search,
+                preferences = preferences,
+                keyStore = deepseekKeys,
+                discovery = discovery
             )
             initialized = true
         }

@@ -396,6 +396,37 @@ class MusicPreferences(context: Context) {
         _deepseekLastError.value = message
     }
 
+    private val _commandVoiceEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_COMMAND_VOICE, true)
+    )
+    val commandVoiceEnabled: StateFlow<Boolean> = _commandVoiceEnabled.asStateFlow()
+
+    fun setCommandVoiceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COMMAND_VOICE, enabled).apply()
+        _commandVoiceEnabled.value = enabled
+    }
+
+    private val _commandAiEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_COMMAND_AI, true)
+    )
+    val commandAiEnabled: StateFlow<Boolean> = _commandAiEnabled.asStateFlow()
+
+    fun setCommandAiEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COMMAND_AI, enabled).apply()
+        _commandAiEnabled.value = enabled
+    }
+
+    private val _commandConfirmDestructive = MutableStateFlow(
+        prefs.getBoolean(KEY_COMMAND_CONFIRM, true)
+    )
+    val commandConfirmDestructive: StateFlow<Boolean> =
+        _commandConfirmDestructive.asStateFlow()
+
+    fun setCommandConfirmDestructive(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COMMAND_CONFIRM, enabled).apply()
+        _commandConfirmDestructive.value = enabled
+    }
+
     private fun monthKey(now: Long = System.currentTimeMillis()): String {
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
@@ -438,5 +469,8 @@ class MusicPreferences(context: Context) {
         const val KEY_DEEPSEEK_USAGE_MONTH = "deepseek_usage_month"
         const val KEY_DEEPSEEK_USAGE_TOKENS = "deepseek_usage_tokens"
         const val KEY_DEEPSEEK_LAST_ERROR = "deepseek_last_error"
+        const val KEY_COMMAND_VOICE = "command_voice_enabled"
+        const val KEY_COMMAND_AI = "command_ai_enabled"
+        const val KEY_COMMAND_CONFIRM = "command_confirm_destructive"
     }
 }

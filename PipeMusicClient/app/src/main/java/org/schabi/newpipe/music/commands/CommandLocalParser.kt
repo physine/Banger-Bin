@@ -1,0 +1,829 @@
+package org.schabi.newpipe.music.commands
+
+import org.schabi.newpipe.music.enrichment.DeepSeekTaxonomy
+import java.util.Locale
+
+/**
+ * Offline, deterministic fast path for common Banger Bin commands. It never touches Room or the
+ * network, so play/pause/volume/sleep, simple play/search/bin/download/like commands and the common
+ * playlist/mix phrasings work without an API key. Anything not matched returns null so the
+ * DeepSeek planner (when configured) can handle the long tail.
+ */
+class CommandLocalParser {
+
+    fun parse(raw: String): CommandParseOutcome.Plan? {
+        val original = raw.trim()
+        if (original.isEmpty()) {
+            return null
+        }
+        val normalized = normalize(original)
+        if (normalized.isEmpty()) {
+            return null
+        }
+        val lower = normalized.lowercase(Locale.ROOT)
+        val plan = parseSleepTimer(lower, original)
+            ?: parseVolume(lower, original)
+            ?: parsePlaybackControl(lower, original)
+            ?: parseLike(lower, original)
+            ?: parseBinOrDownload(normalized, lower, original)
+            ?: parseRadio(normalized, lower, original)
+            ?: parseFilterLibrary(lower, original)
+            ?: parseTag(normalized, lower, original)
+            ?: parseCreatePlaylist(normalized, lower, original)
+            ?: parseMix(normalized, lower, original)
+            ?: parseQueue(normalized, lower, original)
+            ?: parseShuffleOrRepeat(lower, original)
+            ?: parsePlay(normalized, lower, original)
+            ?: parseSearch(normalized, lower, original)
+        return plan?.let { CommandParseOutcome.Plan(it, CommandSource.LOCAL) }
+    }
+
+    /** Version tags the raw command explicitly excludes ("no slowed", "without reverb"). */
+    fun exclusionTags(raw: String): List<String> =
+        extractExclusions(normalize(raw)).tags
+
+    fun excludesRepeats(raw: String): Boolean =
+        extractExclusions(normalize(raw)).repeats
+
+    private fun parseSleepTimer(lower: String, raw: String): CommandPlan? {
+        if (!lower.contains("sleep")) {
+            return null
+        }
+        if (Regex("(?i)^sleep\\s+(?:now|off|stop|cancel)$").matches(lower)) {
+            return plan(CommandIntent.SLEEP_TIMER, CommandParams(durationMinutes = 0), raw)
+        }
+        val cancel = Regex("\\b(cancel|clear|stop|turn off|remove)\\b.*\\bsleep").containsMatchIn(lower) ||
+            Regex("\\bsleep (timer )?(off|cancel)\\b").containsMatchIn(lower)
+        if (cancel) {
+            return plan(CommandIntent.SLEEP_TIMER, CommandParams(durationMinutes = 0), raw)
+        }
+        val minutes = extractDurationMinutes(lower) ?: return null
+        return plan(CommandIntent.SLEEP_TIMER, CommandParams(durationMinutes = minutes), raw)
+    }
+
+    private fun parseVolume(lower: String, raw: String): CommandPlan? {
+        if (Regex("\\bunmute\\b").containsMatchIn(lower)) {
+            return plan(CommandIntent.MUTE, CommandParams(query = "off"), raw)
+        }
+        if (Regex("\\bmute\\b").containsMatchIn(lower)) {
+            return plan(CommandIntent.MUTE, CommandParams(query = "on"), raw)
+        }
+        val percent = Regex("(?i)\\b(?:volume|sound)\\s*(?:to|=|at)?\\s*(\\d{1,3})\\s*%?")
+            .find(lower)?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("(?i)\\b(?:set|turn)\\s+(?:the\\s+)?volume\\s+(?:to|at)?\\s*(\\d{1,3})\\s*%?")
+                .find(lower)?.groupValues?.get(1)?.toIntOrNull()
+        if (percent != null) {
+            return plan(
+                CommandIntent.VOLUME,
+                CommandParams(volumePercent = percent.coerceIn(0, 100)),
+                raw
+            )
+        }
+        if (Regex("(?i)\\b(?:volume\\s+up|turn\\s+(?:it\\s+)?up|louder|increase\\s+volume)\\b")
+                .containsMatchIn(lower)
+        ) {
+            return plan(CommandIntent.VOLUME, CommandParams(query = "up"), raw)
+        }
+        if (Regex("(?i)\\b(?:volume\\s+down|turn\\s+(?:it\\s+)?down|quieter|decrease\\s+volume)\\b")
+                .containsMatchIn(lower)
+        ) {
+            return plan(CommandIntent.VOLUME, CommandParams(query = "down"), raw)
+        }
+        return null
+    }
+
+    private fun parsePlaybackControl(lower: String, raw: String): CommandPlan? = when {
+        Regex("^pause( playback| music| song| this)?$").matches(lower) ->
+            plan(CommandIntent.PAUSE, CommandParams(), raw)
+        Regex("^(resume|continue|unpause)( playback| music| song| this)?$").matches(lower) ->
+            plan(CommandIntent.RESUME, CommandParams(), raw)
+        Regex("^(next|skip|next song|skip song|skip this)$").matches(lower) ->
+            plan(CommandIntent.NEXT, CommandParams(), raw)
+        Regex("^(previous|prev|previous song|last song|go back)$").matches(lower) ->
+            plan(CommandIntent.PREVIOUS, CommandParams(), raw)
+        Regex("^(stop|stop playback|stop music)$").matches(lower) ->
+            plan(CommandIntent.STOP, CommandParams(), raw)
+        else -> null
+    }
+
+    private fun parseLike(lower: String, raw: String): CommandPlan? = when {
+        Regex("^like( this| this song| current| current track| it)?$").matches(lower) ->
+            plan(CommandIntent.LIKE, CommandParams(query = "current"), raw)
+        Regex("^unlike( this| this song| current| current track| it)?$").matches(lower) ->
+            plan(CommandIntent.UNLIKE, CommandParams(query = "current"), raw)
+        else -> null
+    }
+
+    private fun parseBinOrDownload(
+        normalized: String,
+        lower: String,
+        raw: String
+    ): CommandPlan? {
+        val binWithDownload = Regex(
+            "(?i)^bin\\s+(?:this|current|the current track|the current song|it)" +
+                "(?:\\s+and|,|\\s+then)?\\s+download\\s+(?:the\\s+)?(flac|lossless)\\b"
+        ).containsMatchIn(lower)
+        if (binWithDownload) {
+            return plan(
+                CommandIntent.BIN_TRACK,
+                CommandParams(query = "current", lossless = true),
+                raw,
+                requiresConfirmation = true
+            )
+        }
+        val bin = Regex(
+            "(?i)^bin\\s+(this|current|the current track|the current song|it)(?:\\s+please)?$"
+        ).matches(lower)
+        if (bin) {
+            return plan(
+                CommandIntent.BIN_TRACK,
+                CommandParams(query = "current"),
+                raw,
+                requiresConfirmation = true
+            )
+        }
+        Regex("(?i)^bin\\s+(.+)$").find(normalized)?.let { match ->
+            return plan(
+                CommandIntent.BIN_TRACK,
+                CommandParams(query = cleanTarget(match.groupValues[1]), lossless = false),
+                raw,
+                requiresConfirmation = true
+            )
+        }
+        if (Regex("(?i)^(?:upgrade|convert)\\s+(?:this|current|it)?.*\\b(?:to\\s+)?(?:flac|lossless)\\b")
+                .containsMatchIn(lower)
+        ) {
+            return plan(
+                CommandIntent.DOWNLOAD,
+                CommandParams(query = "current", lossless = true),
+                raw,
+                requiresConfirmation = true
+            )
+        }
+        if (Regex("(?i)^download\\s+(?:the\\s+)?(flac|lossless)\\b").containsMatchIn(lower)) {
+            return plan(
+                CommandIntent.DOWNLOAD,
+                CommandParams(query = "current", lossless = true),
+                raw,
+                requiresConfirmation = true
+            )
+        }
+        if (Regex("(?i)^download\\s+(this|current|the current track|the current song|it)$")
+                .matches(lower)
+        ) {
+            return plan(
+                CommandIntent.DOWNLOAD,
+                CommandParams(query = "current"),
+                raw
+            )
+        }
+        Regex("(?i)^download\\s+(.+)$").find(normalized)?.let { match ->
+            var target = cleanTarget(match.groupValues[1])
+            val lossless = Regex("(?i)\\b(?:flac|lossless)\\b").containsMatchIn(target)
+            target = target.replace(Regex("(?i)\\b(?:in\\s+|as\\s+)?(?:flac|lossless)\\b"), "")
+                .replace(Regex("\\s+"), " ").trim()
+            val source = extractSource(target)
+            target = removeSourcePhrase(target)
+            val playlistMatch = Regex("(?i)^playlist\\s+(.+)$").find(target)
+            if (playlistMatch != null) {
+                return plan(
+                    CommandIntent.DOWNLOAD,
+                    CommandParams(
+                        playlistName = playlistMatch.groupValues[1].trim().trim('"'),
+                        lossless = lossless,
+                        source = source
+                    ),
+                    raw,
+                    requiresConfirmation = true
+                )
+            }
+            return plan(
+                CommandIntent.DOWNLOAD,
+                CommandParams(
+                    query = target.ifBlank { null },
+                    lossless = lossless,
+                    source = source
+                ),
+                raw,
+                requiresConfirmation = lossless
+            )
+        }
+        return null
+    }
+
+    private fun parseRadio(normalized: String, lower: String, raw: String): CommandPlan? {
+        if (!Regex("(?i)\\bradio\\b").containsMatchIn(lower)) {
+            return null
+        }
+        val thisTrack = Regex(
+            "(?i)(?:radio|start radio)\\s+(?:from\\s+)?(?:this|the current|current)(?:\\s+(?:song|track))?"
+        ).containsMatchIn(lower) ||
+            Regex("(?i)(?:from|using)\\s+this\\s+(?:song|track)\\s+radio").containsMatchIn(lower) ||
+            Regex("(?i)^radio\\s+(?:this|current)(?:\\s+(?:song|track))?$").matches(lower)
+        if (thisTrack) {
+            return plan(CommandIntent.RADIO, CommandParams(query = "current"), raw)
+        }
+        Regex("(?i)^(?:start\\s+)?radio\\s+(?:from|using|based on)\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                return plan(
+                    CommandIntent.RADIO,
+                    CommandParams(query = cleanTarget(match.groupValues[1])),
+                    raw
+                )
+            }
+        return null
+    }
+
+    private fun parseFilterLibrary(lower: String, raw: String): CommandPlan? {
+        val hasFilterVerb = Regex("(?i)\\b(show|filter|display|find)\\b")
+            .containsMatchIn(lower)
+        val lossless = Regex("(?i)\\b(flac|lossless|wav|alac)\\b").containsMatchIn(lower)
+        val missingGenre = lower.contains("missing genre")
+        val liked = Regex("(?i)\\b(liked|favorite|favourite)s?\\b").containsMatchIn(lower)
+        val downloaded = Regex("(?i)\\bdownloaded\\s+(?:last|this|today|yesterday|in\\s+the\\s+last)\\b")
+            .containsMatchIn(lower)
+        val notPlayed = Regex("(?i)\\bartists?\\b.*\\b(?:not played|haven't played|havent played)\\b")
+            .containsMatchIn(lower)
+        val looksLikeFilter = (hasFilterVerb && (lossless || missingGenre || liked ||
+            lower.contains("downloaded") || notPlayed)) ||
+            missingGenre || downloaded || notPlayed ||
+            Regex("(?i)^(?:only\\s+)?(?:flac|lossless)(?:\\s+tracks?)?$").matches(lower)
+        if (!looksLikeFilter) {
+            return null
+        }
+        val query = when {
+            Regex("(?i)\\b(flac|lossless|wav|alac)\\b").containsMatchIn(lower) -> "lossless"
+            lower.contains("missing genre") -> "missing genre"
+            Regex("(?i)\\b(liked|favorite|favourite)s?\\b").containsMatchIn(lower) -> "liked"
+            Regex("(?i)(not played|haven't played|havent played)").containsMatchIn(lower) -> {
+                val days = extractRelativeDays(lower) ?: 90
+                "artists not played $days days"
+            }
+            lower.contains("downloaded") -> {
+                val days = extractRelativeDays(lower) ?: 7
+                "downloaded $days days"
+            }
+            else -> null
+        } ?: return null
+        return plan(
+            CommandIntent.FILTER_LIBRARY,
+            CommandParams(query = query, rawCommand = raw),
+            raw
+        )
+    }
+
+    private fun parseTag(normalized: String, lower: String, raw: String): CommandPlan? {
+        val genrePatterns = listOf(
+            Regex("(?i)^set\\s+(?:the\\s+)?genre\\s+of\\s+(?:this|the current|current)\\s+(?:track|song)\\s+to\\s+(.+)$"),
+            Regex("(?i)^set\\s+(?:this|the current|current)\\s+(?:track|song)'s?\\s+genre\\s+to\\s+(.+)$"),
+            Regex("(?i)^change\\s+(?:the\\s+)?genre\\s+of\\s+(?:this|the current|current)\\s+(?:track|song)\\s+to\\s+(.+)$")
+        )
+        genrePatterns.forEach { pattern ->
+            pattern.find(normalized)?.let { match ->
+                val genre = match.groupValues[1].trim().trimEnd('.', '!')
+                if (genre.isNotEmpty()) {
+                    return plan(
+                        CommandIntent.TAG,
+                        CommandParams(
+                            genre = DeepSeekTaxonomy.canonicalGenre(genre) ?: genre,
+                            query = "current"
+                        ),
+                        raw
+                    )
+                }
+            }
+        }
+        val versionPatterns = listOf(
+            Regex("(?i)^(?:mark|set)\\s+(?:the\\s+)?version(?:\\s+of\\s+(?:this|the current|current)\\s+(?:track|song))?\\s+(?:as|to)\\s+(.+)$"),
+            Regex("(?i)^(?:add|set)\\s+(?:the\\s+)?(.+?)\\s+(?:tag|version)\\s+(?:to|on)\\s+(?:this|the current|current)\\s+(?:track|song)$"),
+            Regex("(?i)^(?:mark|tag)\\s+(?:this|the current|current)\\s+(?:track|song)\\s+as\\s+(.+)$")
+        )
+        versionPatterns.forEach { pattern ->
+            pattern.find(normalized)?.let { match ->
+                val tags = canonicalTagsAnywhere(match.groupValues[1])
+                if (tags.isNotEmpty()) {
+                    return plan(
+                        CommandIntent.TAG,
+                        CommandParams(versionTags = tags, query = "current"),
+                        raw
+                    )
+                }
+            }
+        }
+        return null
+    }
+
+    private fun parseCreatePlaylist(
+        normalized: String,
+        lower: String,
+        raw: String
+    ): CommandPlan? {
+        if (!Regex("(?i)^(?:create|make|build|generate)\\b").containsMatchIn(lower)) {
+            return null
+        }
+        if (!Regex("(?i)\\bplaylist\\b").containsMatchIn(lower)) {
+            return null
+        }
+        val exclusions = extractExclusions(normalized)
+        val cleaned = exclusions.cleaned
+        val cleanedLower = cleaned.lowercase(Locale.ROOT)
+        val requestedTags = canonicalTagsAnywhere(cleanedLower)
+        val count = extractTrackCount(cleanedLower)
+        val playlistName = extractPlaylistName(cleaned)
+        val source = extractSource(cleanedLower)
+        val artistTop = Regex(
+            "(?i)^(?:create|make|build|generate)\\s+(?:a\\s+|an\\s+|me\\s+)?playlist\\s+" +
+                "(?:of\\s+|from\\s+|with\\s+|for\\s+)?(.+?)\\s+top\\s+songs?\\b"
+        ).find(cleaned)
+            ?: Regex(
+                "(?i)^(?:create|make|build|generate)\\s+(?:a\\s+|an\\s+|me\\s+)?playlist\\s+" +
+                    "(?:of\\s+|from\\s+|with\\s+|for\\s+)?top\\s+songs?\\s+(?:by|from)\\s+(.+)$"
+            ).find(cleaned)
+        if (artistTop != null) {
+            val artist = cleanArtistName(artistTop.groupValues[1])
+            if (artist.isNotBlank()) {
+                return plan(
+                    CommandIntent.CREATE_PLAYLIST,
+                    CommandParams(
+                        playlistName = playlistName,
+                        artist = artist,
+                        sort = "TOP",
+                        trackCount = count ?: 20,
+                        versionTags = requestedTags,
+                        excludeVersionTags = exclusions.tags,
+                        excludeRepeats = exclusions.repeats,
+                        source = source,
+                        rawCommand = raw
+                    ),
+                    raw,
+                    requiresConfirmation = true
+                )
+            }
+        }
+        val sort = when {
+            Regex("(?i)\\b(liked|favorite|favourite)s?\\b").containsMatchIn(cleanedLower) -> "LIKED"
+            Regex("(?i)\\b(most played|top played|most listened|top songs|favorites?)\\b")
+                .containsMatchIn(cleanedLower) -> "TOP"
+            Regex("(?i)\\b(recently added|recent|newest)\\b").containsMatchIn(cleanedLower) -> "RECENT"
+            else -> null
+        }
+        val genre = genreInText(cleanedLower)
+        val specialQuery = when {
+            Regex("(?i)\\bcurrent queue\\b|\\bplay queue\\b").containsMatchIn(cleanedLower) ->
+                "current queue"
+            Regex("(?i)\\bcurrent track\\b.*\\bradio\\b").containsMatchIn(cleanedLower) -> "radio"
+            else -> null
+        }
+        if (sort == null && genre == null && specialQuery == null) {
+            return null
+        }
+        return plan(
+            CommandIntent.CREATE_PLAYLIST,
+            CommandParams(
+                playlistName = playlistName,
+                genre = genre,
+                sort = sort,
+                trackCount = count ?: 0,
+                query = specialQuery,
+                versionTags = requestedTags,
+                excludeVersionTags = exclusions.tags,
+                excludeRepeats = exclusions.repeats,
+                source = source,
+                rawCommand = raw
+            ),
+            raw,
+            requiresConfirmation = true
+        )
+    }
+
+    private fun parseMix(normalized: String, lower: String, raw: String): CommandPlan? {
+        if (!Regex("(?i)\\bmix\\b").containsMatchIn(lower) &&
+            !Regex("(?i)^(?:make|create|build)\\b.*\\b(?:playlist|queue)\\b").containsMatchIn(lower)
+        ) {
+            return null
+        }
+        if (Regex("(?i)^(?:create|make|build|generate)\\b.*\\bplaylist\\b").containsMatchIn(lower) &&
+            !Regex("(?i)\\bmix\\b").containsMatchIn(lower)
+        ) {
+            return null
+        }
+        val exclusions = extractExclusions(normalized)
+        val exclusionsLower = exclusions.cleaned.lowercase(Locale.ROOT)
+        val duration = extractDurationMinutes(exclusionsLower)
+        val count = extractTrackCount(exclusionsLower)
+        val mood = moodInText(exclusionsLower)
+        val genre = genreInText(exclusionsLower)
+        val playlistName = extractPlaylistName(exclusions.cleaned)
+        val source = extractSource(exclusionsLower)
+        if (duration == null && count == null && mood == null && genre == null &&
+            !Regex("(?i)\\bmix\\b").containsMatchIn(lower)
+        ) {
+            return null
+        }
+        return plan(
+            CommandIntent.MIX,
+            CommandParams(
+                playlistName = playlistName,
+                genre = genre,
+                mood = mood,
+                sort = "TOP",
+                durationMinutes = duration ?: 0,
+                trackCount = count ?: 0,
+                versionTags = canonicalTagsAnywhere(exclusionsLower),
+                excludeVersionTags = exclusions.tags,
+                excludeRepeats = exclusions.repeats,
+                source = source,
+                rawCommand = raw
+            ),
+            raw,
+            requiresConfirmation = true
+        )
+    }
+
+    private fun parseQueue(normalized: String, lower: String, raw: String): CommandPlan? {
+        val playNext = Regex("(?i)^play\\s+next\\s+(.+)$").find(normalized)
+        val addToQueue = Regex(
+            "(?i)^(?:add|queue)\\s+(.+?)\\s+(?:to|in|on)\\s+(?:the\\s+)?(?:queue|playlist queue)$"
+        ).find(normalized)
+            ?: Regex("(?i)^add\\s+(.+?)\\s+to\\s+queue$").find(normalized)
+            ?: Regex("(?i)^queue\\s+(?:up\\s+)?(.+)$").find(normalized)
+        val match = playNext ?: addToQueue ?: return null
+        val query = cleanTarget(match.groupValues[1])
+        if (query.isBlank()) {
+            return null
+        }
+        val source = extractSource(query)
+        val cleaned = removeExclusionsAndVersion(removeSourcePhrase(query))
+        return plan(
+            CommandIntent.QUEUE,
+            CommandParams(
+                query = cleaned.query.ifBlank { null },
+                artist = cleaned.artist,
+                title = cleaned.title,
+                versionTags = cleaned.tags,
+                source = source,
+                queueNext = playNext != null,
+                rawCommand = raw
+            ),
+            raw
+        )
+    }
+
+    private fun parseShuffleOrRepeat(lower: String, raw: String): CommandPlan? {
+        val shufflePlay = Regex("(?i)^shuffle\\s+play\\s+(.+)$").find(lower)
+        if (shufflePlay != null) {
+            val target = cleanTarget(shufflePlay.groupValues[1])
+            val cleaned = removeExclusionsAndVersion(removeSourcePhrase(target))
+            if (cleaned.query.isBlank() && cleaned.tags.isEmpty()) {
+                return null
+            }
+            val (artist, title) = splitArtistTitle(cleaned.query)
+            return plan(
+                CommandIntent.PLAY,
+                CommandParams(
+                    query = cleaned.query.ifBlank { null },
+                    artist = artist,
+                    title = title,
+                    versionTags = cleaned.tags,
+                    shuffle = true,
+                    source = extractSource(target)
+                ),
+                raw
+            )
+        }
+        if (Regex("(?i)^shuffle(?:\\s+(on|off))?$").matches(lower)) {
+            val mode = Regex("\\b(on|off)$").find(lower)?.groupValues?.get(1)?.lowercase()
+                ?: "on"
+            return plan(CommandIntent.SHUFFLE, CommandParams(query = mode), raw)
+        }
+        if (Regex("(?i)^repeat(?:\\s+(all|one|off|this))?$").matches(lower)) {
+            val mode = Regex("\\b(all|one|off|this)$").find(lower)?.groupValues?.get(1)
+                ?.uppercase(Locale.ROOT) ?: "ALL"
+            return plan(CommandIntent.REPEAT, CommandParams(repeatMode = mode), raw)
+        }
+        return null
+    }
+
+    private fun parsePlay(normalized: String, lower: String, raw: String): CommandPlan? {
+        if (!Regex("(?i)^play\\b").containsMatchIn(lower)) {
+            return null
+        }
+        if (Regex("(?i)^play$").matches(lower)) {
+            return plan(CommandIntent.PLAY, CommandParams(), raw)
+        }
+        var target = normalized.replaceFirst(Regex("(?i)^play\\s+"), "").trim()
+        if (Regex("(?i)^(?:this|current|this song|current track|this track|it)(?:\\s+song)?$")
+                .matches(target)
+        ) {
+            return plan(CommandIntent.PLAY, CommandParams(query = "current"), raw)
+        }
+        val playlistMatch = Regex("(?i)^(?:my\\s+)?playlist\\s+(.+)$").find(target)
+        if (playlistMatch != null) {
+            return plan(
+                CommandIntent.PLAY,
+                CommandParams(playlistName = cleanTarget(playlistMatch.groupValues[1])),
+                raw
+            )
+        }
+        val source = extractSource(target)
+        target = removeSourcePhrase(target)
+        val cleaned = removeExclusionsAndVersion(target)
+        if (cleaned.query.isBlank() && cleaned.tags.isEmpty()) {
+            return null
+        }
+        val genre = exactGenreOf(cleaned.query)
+        val (artist, title) = if (cleaned.query.isBlank()) {
+            null to null
+        } else {
+            splitArtistTitle(cleaned.query)
+        }
+        return plan(
+            CommandIntent.PLAY,
+            CommandParams(
+                artist = artist,
+                title = title,
+                genre = genre,
+                query = cleaned.query.ifBlank { null },
+                versionTags = cleaned.tags,
+                source = source,
+                rawCommand = raw
+            ),
+            raw
+        )
+    }
+
+    private fun parseSearch(normalized: String, lower: String, raw: String): CommandPlan? {
+        if (!Regex("(?i)^(?:search|find|look up|lookup)\\b").containsMatchIn(lower)) {
+            return null
+        }
+        var target = normalized.replaceFirst(
+            Regex("(?i)^(?:search|find|look up|lookup)\\s+"),
+            ""
+        ).trim()
+        val source = if (Regex("(?i)^local\\b").containsMatchIn(target)) "LOCAL" else extractSource(target)
+        target = target.replaceFirst(Regex("(?i)^local\\s+(?:for\\s+)?"), "")
+        target = removeSourcePhrase(target)
+        target = target.replaceFirst(Regex("(?i)^for\\s+"), "").trim()
+        val query = cleanTarget(target)
+        if (query.isBlank()) {
+            return null
+        }
+        return plan(
+            CommandIntent.SEARCH,
+            CommandParams(query = query, source = source, rawCommand = raw),
+            raw
+        )
+    }
+
+    private fun removeExclusionsAndVersion(text: String): ParsedTarget {
+        val exclusions = extractExclusions(text)
+        var working = exclusions.cleaned
+        val requested = LinkedHashSet<String>()
+        var changed = true
+        while (changed) {
+            changed = false
+            for ((phrase, canonical) in TRAILING_TAG_PATTERNS) {
+                val regex = Regex("(?i)\\s*${Regex.escape(phrase)}\\s*$")
+                if (regex.containsMatchIn(working)) {
+                    requested += canonical
+                    working = regex.replace(working, "").trim().trimEnd(',', '-', '/')
+                    changed = true
+                    break
+                }
+            }
+        }
+        val query = cleanTarget(working)
+        val (artist, title) = splitArtistTitle(query)
+        return ParsedTarget(
+            query = query,
+            artist = artist,
+            title = title,
+            tags = requested.toList()
+        )
+    }
+
+    private fun extractExclusions(text: String): Exclusions {
+        var working = text.trim()
+        val tags = LinkedHashSet<String>()
+        val listRegex = Regex(
+            "(?i)\\b(?:no|without|exclude)\\s+(" + VERSION_TAG_ALTERNATION +
+                "(?:\\s*(?:,|/|\\bor\\b|\\band\\b|\\+)\\s*" + VERSION_TAG_ALTERNATION + ")*)\\b"
+        )
+        listRegex.findAll(working).forEach { match ->
+            tags += canonicalTagsAnywhere(match.groupValues[1])
+        }
+        working = listRegex.replace(working, " ")
+            .replace(Regex("(?i)\\bno\\s+(?:repeats?|duplicates?)\\b"), " ")
+        val repeats = Regex("(?i)\\b(?:no\\s+repeats?|no\\s+duplicates?)\\b")
+            .containsMatchIn(text)
+        return Exclusions(
+            cleaned = working.replace(Regex("\\s+"), " ").trim().trimEnd(',', ';', ' '),
+            tags = tags.toList(),
+            repeats = repeats
+        )
+    }
+
+    private fun canonicalTagsAnywhere(text: String): List<String> {
+        val lower = text.lowercase(Locale.ROOT)
+        val found = LinkedHashSet<String>()
+        TAG_PATTERNS.forEach { (phrase, canonical) ->
+            val regex = Regex("(?i)(?<![a-z0-9])${Regex.escape(phrase)}(?![a-z0-9])")
+            if (regex.containsMatchIn(lower)) {
+                found += canonical
+            }
+        }
+        return found.toList()
+    }
+
+    private fun extractDurationMinutes(lower: String): Int? {
+        Regex("(?i)\\b(?:a\\s+|an\\s+)?half\\s+hour\\b").find(lower)?.let { return 30 }
+        val match = Regex(
+            "(?i)\\b(\\d{1,3})\\s*(?:-\\s*)?(min|mins|minute|minutes|hr|hrs|hour|hours)\\b"
+        ).find(lower) ?: return null
+        val value = match.groupValues[1].toIntOrNull() ?: return null
+        return if (match.groupValues[2].startsWith("h", ignoreCase = true)) value * 60 else value
+    }
+
+    private fun extractRelativeDays(lower: String): Int? {
+        val match = Regex("(?i)\\b(\\d+)\\s*(day|days|week|weeks|month|months)\\b").find(lower)
+            ?: return null
+        val value = match.groupValues[1].toIntOrNull() ?: return null
+        return when {
+            match.groupValues[2].startsWith("week", ignoreCase = true) -> value * 7
+            match.groupValues[2].startsWith("month", ignoreCase = true) -> value * 30
+            else -> value
+        }.takeIf { it > 0 }
+    }
+
+    private fun extractTrackCount(lower: String): Int? =
+        Regex("(?i)\\b(\\d{1,3})\\s*(?:songs?|tracks?|tunes?)\\b").find(lower)
+            ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 500)
+
+    private fun extractPlaylistName(text: String): String? {
+        val match = Regex(
+            "(?i)\\b(?:named|called)\\s+[\"']?(.+?)[\"']?(?=\\s+(?:from|with|using|of|for|containing)\\b|$)"
+        ).find(text) ?: return null
+        return match.groupValues[1].trim().trim('"', '\'').takeIf { it.isNotEmpty() }
+    }
+
+    private fun extractSource(text: String): String? =
+        Regex("(?i)\\b(?:on|from|using)\\s+(youtube|soundcloud|bandcamp|local)\\b")
+            .find(text)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
+
+    private fun removeSourcePhrase(text: String): String =
+        text.replace(
+            Regex("(?i)\\s*\\b(?:on|from|using)\\s+(?:youtube|soundcloud|bandcamp|local)\\b"),
+            " "
+        ).replace(Regex("\\s+"), " ").trim()
+
+    private fun moodInText(lower: String): String? = when {
+        Regex("(?i)\\b(gym|workout|exercise|cardio|run|running|lift|lifting)\\b")
+            .containsMatchIn(lower) -> "gym"
+        Regex("(?i)\\b(focus|study|studying|work|working|deep focus|concentrate)\\b")
+            .containsMatchIn(lower) -> "focus"
+        Regex("(?i)\\b(party|club|dance|dancing|pregame)\\b").containsMatchIn(lower) -> "party"
+        Regex("(?i)\\b(sleep|sleeping|bedtime|calm|chill|relax)\\b").containsMatchIn(lower) -> "sleep"
+        else -> null
+    }
+
+    private fun exactGenreOf(target: String): String? {
+        val cleaned = target.trim()
+            .removeSuffix(" music")
+            .removeSuffix(" songs")
+            .removeSuffix(" tracks")
+            .removeSuffix(" playlist")
+            .trim()
+        if (cleaned.isEmpty()) {
+            return null
+        }
+        return DeepSeekTaxonomy.canonicalGenre(cleaned)
+    }
+
+    private fun genreInText(lower: String): String? {
+        val candidates = DeepSeekTaxonomy.GENRE_WHITELIST
+            .map { it to it.lowercase(Locale.ROOT) }
+            .sortedByDescending { it.second.length }
+        candidates.forEach { (canonical, phrase) ->
+            val regex = Regex("(?i)(?<![a-z0-9])${Regex.escape(phrase)}(?![a-z0-9])")
+            if (regex.containsMatchIn(lower)) {
+                return canonical
+            }
+        }
+        ALIAS_GENRES.forEach { (alias, canonical) ->
+            if (Regex("(?i)(?<![a-z0-9])${Regex.escape(alias)}(?![a-z0-9])")
+                    .containsMatchIn(lower)
+            ) {
+                return canonical
+            }
+        }
+        return null
+    }
+
+    private fun splitArtistTitle(target: String): Pair<String?, String?> {
+        val parts = target.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return when {
+            parts.size >= 2 -> parts.first() to parts.drop(1).joinToString(" ")
+            parts.size == 1 -> parts.first() to null
+            else -> null to null
+        }
+    }
+
+    private fun cleanArtistName(value: String): String =
+        cleanTarget(value).removeSuffix("'s").removeSuffix("'").trim()
+
+    private fun cleanTarget(value: String): String = value
+        .trim()
+        .trim('"', '\'', ',', '.', ';', ':', '!', '?')
+        .replace(Regex("\\s+"), " ")
+
+    private fun normalize(raw: String): String {
+        var text = raw.trim()
+            .replace('’', '\'')
+            .replace('‘', '\'')
+            .replace('“', '"')
+            .replace('”', '"')
+        text = text.replace(Regex("\\s+"), " ")
+        text = text.replace(
+            Regex("(?i)^(please|could you|can you|would you)\\s+"),
+            ""
+        )
+        return text.trim().trimEnd('.', '!', '?').trim()
+    }
+
+    private fun plan(
+        intent: CommandIntent,
+        params: CommandParams,
+        raw: String,
+        requiresConfirmation: Boolean = false
+    ): CommandPlan = CommandPlan(
+        intent = intent,
+        params = params.copy(rawCommand = raw),
+        requiresConfirmation = requiresConfirmation,
+        confidence = 1f
+    )
+
+    private data class Exclusions(
+        val cleaned: String,
+        val tags: List<String>,
+        val repeats: Boolean
+    )
+
+    private data class ParsedTarget(
+        val query: String,
+        val artist: String?,
+        val title: String?,
+        val tags: List<String>
+    )
+
+    private companion object {
+        val TAG_PATTERNS: List<Pair<String, String>> = listOf(
+            "slowed + reverb" to "Slowed + Reverb",
+            "slowed and reverb" to "Slowed + Reverb",
+            "slowed & reverb" to "Slowed + Reverb",
+            "slowed reverb" to "Slowed + Reverb",
+            "radio edit" to "Radio Edit",
+            "sped up" to "Sped Up",
+            "spedup" to "Sped Up",
+            "speed up" to "Sped Up",
+            "lo-fi" to "Lo-Fi",
+            "lo fi" to "Lo-Fi",
+            "lofi" to "Lo-Fi",
+            "instrumental" to "Instrumental",
+            "karaoke" to "Karaoke",
+            "acoustic" to "Acoustic",
+            "extended" to "Extended",
+            "remix" to "Remix",
+            "slowed" to "Slowed",
+            "reverb" to "Reverb",
+            "live" to "Live",
+            "cover" to "Cover",
+            "demo" to "Demo",
+            "edit" to "Edit"
+        )
+
+        val TRAILING_TAG_PATTERNS: List<Pair<String, String>> =
+            TAG_PATTERNS.sortedByDescending { it.first.length }
+
+        val VERSION_TAG_ALTERNATION: String = TAG_PATTERNS
+            .sortedByDescending { it.first.length }
+            .joinToString("|") { (phrase, _) ->
+                "(?:" + phrase.split(Regex("\\s+")).joinToString("\\s*") {
+                    Regex.escape(it)
+                } + ")"
+            }
+
+        val ALIAS_GENRES = listOf(
+            "hip hop" to "Hip-Hop",
+            "hiphop" to "Hip-Hop",
+            "r and b" to "R&B",
+            "rnb" to "R&B",
+            "dnb" to "Drum & Bass",
+            "drum and bass" to "Drum & Bass",
+            "edm" to "Electronic",
+            "ukrap" to "UK Rap",
+            "uk drill" to "Drill",
+            "afro" to "Afrobeat",
+            "afrobeats" to "Afrobeat"
+        )
+    }
+}

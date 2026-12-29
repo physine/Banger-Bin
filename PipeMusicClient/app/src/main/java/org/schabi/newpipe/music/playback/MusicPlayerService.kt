@@ -186,6 +186,11 @@ class MusicPlayerService : Service(), Player.Listener {
                 expandCurrent(intent.getLongExtra(EXTRA_ANCHOR_ID, -1), ids)
             }
 
+            ACTION_ADD_QUEUE -> {
+                val ids = intent.getLongArrayExtra(EXTRA_IDS)?.toList().orEmpty()
+                addToQueue(ids, intent.getBooleanExtra(EXTRA_NEXT, false))
+            }
+
             ACTION_JUMP -> jumpTo(intent.getIntExtra(EXTRA_INDEX, 0))
             ACTION_REMOVE -> removeAt(intent.getIntExtra(EXTRA_INDEX, 0))
             ACTION_MOVE -> {
@@ -536,6 +541,31 @@ class MusicPlayerService : Service(), Player.Listener {
     private fun jumpTo(index: Int) {
         if (queue.jumpTo(index) != null) {
             playCurrent(0)
+        }
+    }
+
+    /** Appends tracks to the queue (or inserts them next) and starts playback when it was empty. */
+    private fun addToQueue(ids: List<Long>, playNext: Boolean) {
+        if (ids.isEmpty()) {
+            return
+        }
+        scope.launch {
+            val tracks = withContext(Dispatchers.IO) { MusicGraph.repository.getTracks(ids) }
+            if (tracks.isEmpty()) {
+                return@launch
+            }
+            val wasEmpty = queue.isEmpty
+            if (playNext) {
+                tracks.asReversed().forEach { queue.addNext(it) }
+            } else {
+                tracks.forEach { queue.append(it) }
+            }
+            if (wasEmpty) {
+                playCurrent(0)
+            } else {
+                saveQueue()
+                publish()
+            }
         }
     }
 
@@ -977,6 +1007,7 @@ class MusicPlayerService : Service(), Player.Listener {
         const val ACTION_SET_REPEAT = "org.schabi.newpipe.music.SET_REPEAT"
         const val ACTION_TOGGLE_SHUFFLE = "org.schabi.newpipe.music.TOGGLE_SHUFFLE"
         const val ACTION_EXPAND_CURRENT = "org.schabi.newpipe.music.EXPAND_CURRENT"
+        const val ACTION_ADD_QUEUE = "org.schabi.newpipe.music.ADD_QUEUE"
         const val ACTION_JUMP = "org.schabi.newpipe.music.JUMP"
         const val ACTION_REMOVE = "org.schabi.newpipe.music.REMOVE"
         const val ACTION_MOVE = "org.schabi.newpipe.music.MOVE"
@@ -990,6 +1021,7 @@ class MusicPlayerService : Service(), Player.Listener {
         const val EXTRA_ANCHOR_ID = "anchor_id"
         const val EXTRA_POSITION = "position"
         const val EXTRA_REPEAT = "repeat"
+        const val EXTRA_NEXT = "next"
         const val EXTRA_MINUTES = "minutes"
     }
 }

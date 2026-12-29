@@ -73,6 +73,21 @@ object MusicPlayerController {
         playQueue(context, listOf(track), 0, positionMs)
     }
 
+    /** Appends existing library tracks to the current queue (or starts it when empty). */
+    fun addToQueue(
+        context: Context,
+        tracks: List<TrackEntity>,
+        playNext: Boolean = false
+    ) {
+        if (tracks.isEmpty()) {
+            return
+        }
+        send(context, MusicPlayerService.ACTION_ADD_QUEUE) {
+            putExtra(MusicPlayerService.EXTRA_IDS, tracks.map { track -> track.id }.toLongArray())
+            putExtra(MusicPlayerService.EXTRA_NEXT, playNext)
+        }
+    }
+
     /**
      * Surrounds the playing song [anchor] with the other parts of its multi-part video without
      * interrupting playback. Ignored by the service once another song has started.

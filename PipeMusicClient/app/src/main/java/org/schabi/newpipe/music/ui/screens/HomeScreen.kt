@@ -22,8 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +78,7 @@ fun HomeScreen(
     onOpenPlaylist: (Long) -> Unit,
     onPlayTrack: (TrackEntity) -> Unit,
     onRefreshDiscovery: () -> Unit,
+    onOpenCommand: () -> Unit = {},
     onPlayDiscoveryEntry: (DiscoveryEntry) -> Unit,
     onPlayDiscoveryMix: (DiscoveryMix) -> Unit,
     onBinDiscoveryEntry: (DiscoveryEntry) -> Unit,
@@ -125,23 +128,40 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        LazyRow(
-            modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                ServiceChip(
-                    label = stringResource(R.string.pm_action_all),
-                    selected = true,
-                    onClick = { onOpenSearch(0) }
-                )
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    ServiceChip(
+                        label = stringResource(R.string.pm_action_all),
+                        selected = true,
+                        onClick = { onOpenSearch(0) }
+                    )
+                }
+                items(services) { service ->
+                    ServiceChip(
+                        label = service.shortName,
+                        selected = false,
+                        onClick = { onOpenSearch(service.id) }
+                    )
+                }
             }
-            items(services) { service ->
-                ServiceChip(
-                    label = service.shortName,
-                    selected = false,
-                    onClick = { onOpenSearch(service.id) }
+            IconButton(
+                onClick = onOpenCommand,
+                modifier = Modifier.padding(end = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = stringResource(R.string.pm_command_title),
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

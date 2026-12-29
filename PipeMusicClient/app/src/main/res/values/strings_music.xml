@@ -610,4 +610,35 @@
     <string name="pm_discover_lastfm_hint">Encrypted with the device keystore. Last.fm suggestions are static metadata only.</string>
     <string name="pm_discover_lastfm_needed">Enter a Last.fm API key first.</string>
     <string name="pm_discover_lastfm_save_error">Could not save the Last.fm key.</string>
+
+    <!-- In-app command engine -->
+    <string name="pm_command_title">Command</string>
+    <string name="pm_command_hint">Tell Banger Bin what to do…</string>
+    <string name="pm_command_send">Send command</string>
+    <string name="pm_command_voice">Voice command</string>
+    <string name="pm_command_voice_stop">Stop listening</string>
+    <string name="pm_command_listening">Listening…</string>
+    <string name="pm_command_examples">Try</string>
+    <string name="pm_command_recent">Recent</string>
+    <string name="pm_command_settings">Command settings</string>
+    <string name="pm_command_voice_toggle">Voice input</string>
+    <string name="pm_command_voice_toggle_sub">Android speech recognition; text always works.</string>
+    <string name="pm_command_ai_toggle">DeepSeek command parser</string>
+    <string name="pm_command_ai_toggle_sub">Handles complex requests with your saved DeepSeek key.</string>
+    <string name="pm_command_ai_no_key">Add a DeepSeek API key in Profile → Metadata enrichment first.</string>
+    <string name="pm_command_confirm_toggle">Confirm destructive commands</string>
+    <string name="pm_command_confirm_toggle_sub">Ask before binning tracks or destructive library edits.</string>
+    <string name="pm_command_clear_history">Clear command history</string>
+    <string name="pm_command_confirm">Confirm</string>
+    <string name="pm_command_cancel">Cancel</string>
+    <string name="pm_command_need_input">Type or say a command first.</string>
+    <string name="pm_command_voice_heard_low">I heard “%1$s”. Is that right? Edit it or tap Send.</string>
+    <string name="pm_command_permission_needed">Microphone permission is needed for voice commands.</string>
+    <string name="pm_command_ai_local">Fast command</string>
+    <string name="pm_command_ai_deepseek">DeepSeek plan</string>
+    <string name="pm_command_filter_active">Command filter: %1$s</string>
+    <string name="pm_command_undo">Undo</string>
+    <string name="pm_command_open_playlist">Open playlist</string>
+    <string name="pm_command_open_search">Open search</string>
+    <string name="pm_command_open_library">Open library</string>
 </resources>

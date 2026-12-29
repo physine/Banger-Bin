@@ -1,0 +1,1780 @@
+package org.schabi.newpipe.music.commands
+
+import android.content.Context
+import android.media.AudioManager
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.Flow
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.music.data.MusicPreferences
+import org.schabi.newpipe.music.data.MusicRepository
+import org.schabi.newpipe.music.data.db.DOWNLOADING
+import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
+import org.schabi.newpipe.music.data.db.CommandHistoryEntity
+import org.schabi.newpipe.music.data.db.MusicDatabase
+import org.schabi.newpipe.music.data.db.PlaylistEntity
+import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.MetadataNormalizer
+import org.schabi.newpipe.music.data.library.VersionTagJson
+import org.schabi.newpipe.music.discovery.DiscoveryEntry
+import org.schabi.newpipe.music.discovery.DiscoveryEntryType
+import org.schabi.newpipe.music.discovery.DiscoveryMatch
+import org.schabi.newpipe.music.discovery.DiscoveryOwnership
+import org.schabi.newpipe.music.discovery.DiscoveryRepository
+import org.schabi.newpipe.music.discovery.DiscoveryVersionTags
+import org.schabi.newpipe.music.enrichment.DeepSeekKeyStore
+import org.schabi.newpipe.music.enrichment.DeepSeekTaxonomy
+import org.schabi.newpipe.music.playback.MusicPlayerController
+import org.schabi.newpipe.music.playback.PlaybackQueue
+import org.schabi.newpipe.music.stream.AudioDownloadWorker
+import org.schabi.newpipe.music.stream.MusicSearchRepository
+import java.util.Locale
+
+/**
+ * Turns an allowlisted CommandPlan into existing Banger Bin actions. It never edits the codebase,
+ * never uploads audio and never invents remote ids: every track is resolved through Room or the
+ * configured PipeMusicExtractor services before playback, playlist or download work begins.
+ */
+class CommandEngine(
+    private val context: Context,
+    private val db: MusicDatabase,
+    private val repository: MusicRepository,
+    private val search: MusicSearchRepository,
+    private val preferences: MusicPreferences,
+    keyStore: DeepSeekKeyStore,
+    private val discovery: DiscoveryRepository
+) {
+    private val localParser = CommandLocalParser()
+    private val aiPlanner = CommandAiPlanner(keyStore, preferences)
+    private val historyDao = db.commandHistoryDao()
+    private val playlistDao = db.playlistDao()
+    private val trackDao = db.trackDao()
+    private val genreDao = db.genreDao()
+    private val audioFileDao = db.audioFileDao()
+
+    // region history / parsing
+
+    fun observeHistory(limit: Int = 8): Flow<List<CommandHistoryEntity>> =
+        historyDao.observeRecent(limit)
+
+    suspend fun recordHistory(
+        rawText: String,
+        transcriptSource: CommandTranscriptSource,
+        plan: CommandPlan
+    ): Long = historyDao.insert(
+        CommandHistoryEntity(
+            rawText = rawText,
+            transcriptSource = transcriptSource.name,
+            planJson = CommandPlanJson.encode(plan)
+        )
+    )
+
+    suspend fun markExecuted(historyId: Long) {
+        if (historyId > 0) {
+            historyDao.markExecuted(historyId)
+        }
+    }
+
+    suspend fun clearHistory() = historyDao.clear()
+
+    suspend fun parse(raw: String): CommandParseOutcome {
+        val original = raw.trim()
+        if (original.isEmpty()) {
+            return CommandParseOutcome.Error("Type or say a command first.")
+        }
+        localParser.parse(original)?.let { return it }
+        val sources = runCatching { search.services.map { it.shortName } }
+            .getOrDefault(listOf("YouTube", "SoundCloud", "Bandcamp", "Local"))
+        val outcome = try {
+            withTimeoutOrNull(AI_TIMEOUT_MS) {
+                aiPlanner.plan(
+                    original,
+                    CommandAiContext(
+                        currentTrack = currentTrack(),
+                        sources = sources,
+                        installedPlugins = emptyList()
+                    )
+                )
+            } ?: CommandParseOutcome.Error("The AI command parser took too long to answer.")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            CommandParseOutcome.Error(
+                "Could not reach the AI command parser. Check your connection."
+            )
+        }
+        if (outcome is CommandParseOutcome.NeedsAi) {
+            return CommandParseOutcome.Error(outcome.message)
+        }
+        return outcome
+    }
+
+    fun requiresConfirmation(plan: CommandPlan): Boolean = when (plan.intent) {
+        CommandIntent.UNKNOWN -> false
+        CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX -> true
+        CommandIntent.BIN_TRACK -> preferences.commandConfirmDestructive.value
+        CommandIntent.DOWNLOAD ->
+            plan.requiresConfirmation || plan.params.lossless ||
+                !plan.params.playlistName.isNullOrBlank() || plan.confidence < 0.6f
+        else -> plan.requiresConfirmation || plan.confidence < 0.6f
+    }
+
+    // endregion
+
+    // region preparation / preview
+
+    suspend fun prepare(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit = {}
+    ): CommandPreparationOutcome = when (plan.intent) {
+        CommandIntent.CREATE_PLAYLIST -> prepareCreatePlaylist(plan, onProgress)
+        CommandIntent.MIX -> prepareMix(plan, onProgress)
+        CommandIntent.BIN_TRACK -> prepareBin(plan, onProgress)
+        CommandIntent.DOWNLOAD -> prepareDownload(plan, onProgress)
+        CommandIntent.UNKNOWN -> CommandPreparationOutcome.Failed(
+            "I couldn't map that command. Try \"play Drake\" or \"make a 30-minute gym mix\"."
+        )
+        else -> CommandPreparationOutcome.Ready(
+            CommandPreparation.Summary(describePlan(plan))
+        )
+    }
+
+    fun previewText(plan: CommandPlan, preparation: CommandPreparation): String {
+        val text = when (preparation) {
+            is CommandPreparation.Playlist -> when (plan.intent) {
+                CommandIntent.MIX -> {
+                    val detail = preparation.summary.takeIf { it.isNotBlank() }?.let { " ($it)" }
+                        ?: ""
+                    "Create mix playlist \"${preparation.playlistName}\" with " +
+                        "${preparation.tracks.size} tracks$detail?"
+                }
+                else -> "Create playlist \"${preparation.playlistName}\" with " +
+                    "${preparation.tracks.size} tracks?"
+            }
+            is CommandPreparation.Tracks -> preparation.summary
+            is CommandPreparation.Summary -> preparation.text
+        }
+        return if (plan.confidence < 0.6f) "Low confidence — $text" else text
+    }
+
+    private fun describePlan(plan: CommandPlan): String {
+        val target = targetLabel(plan.params)
+        return when (plan.intent) {
+            CommandIntent.CREATE_PLAYLIST -> "Create playlist ${plan.params.playlistName ?: target}?"
+            CommandIntent.PLAY -> if (target.isBlank()) "Resume playback?" else "Play $target?"
+            CommandIntent.QUEUE -> if (plan.params.queueNext) "Play next: $target?" else "Add $target to the queue?"
+            CommandIntent.SEARCH -> "Search for \"$target\"?"
+            CommandIntent.BIN_TRACK -> "Bin $target?"
+            CommandIntent.DOWNLOAD -> "Download $target?"
+            CommandIntent.MIX -> "Create a mix for ${plan.params.mood ?: plan.params.genre ?: "you"}?"
+            CommandIntent.FILTER_LIBRARY -> "Filter your library?"
+            CommandIntent.TAG -> "Update metadata for $target?"
+            CommandIntent.RADIO -> "Start radio from $target?"
+            CommandIntent.SLEEP_TIMER -> if (plan.params.durationMinutes > 0) {
+                "Set a sleep timer for ${plan.params.durationMinutes} minutes?"
+            } else {
+                "Cancel the sleep timer?"
+            }
+            CommandIntent.UNKNOWN -> "I couldn't map that command."
+            else -> "Run ${plan.intent.name}?"
+        }
+    }
+
+    // endregion
+
+    // region execution
+
+    suspend fun execute(
+        plan: CommandPlan,
+        preparation: CommandPreparation? = null,
+        onProgress: (String) -> Unit = {}
+    ): CommandOutcome {
+        if (plan.intent == CommandIntent.UNKNOWN) {
+            return CommandOutcome(
+                "I couldn't map that command. Try \"play Drake\" or \"make a 30-minute gym mix\"."
+            )
+        }
+        return try {
+            when (plan.intent) {
+                CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX ->
+                    executePlaylist(plan, preparation, onProgress)
+                CommandIntent.BIN_TRACK -> executeBin(plan, preparation, onProgress)
+                CommandIntent.DOWNLOAD -> executeDownload(plan, preparation, onProgress)
+                CommandIntent.PLAY -> executePlay(plan, onProgress)
+                CommandIntent.QUEUE -> executeQueue(plan, onProgress)
+                CommandIntent.SEARCH -> executeSearch(plan)
+                CommandIntent.FILTER_LIBRARY -> executeFilterLibrary(plan)
+                CommandIntent.TAG -> executeTag(plan)
+                CommandIntent.RADIO -> executeRadio(plan, onProgress)
+                CommandIntent.SLEEP_TIMER -> executeSleepTimer(plan)
+                CommandIntent.PAUSE -> executePause()
+                CommandIntent.RESUME -> executeResume()
+                CommandIntent.NEXT -> executeNext()
+                CommandIntent.PREVIOUS -> executePrevious()
+                CommandIntent.STOP -> executeStop()
+                CommandIntent.VOLUME -> executeVolume(plan)
+                CommandIntent.MUTE -> executeMute(plan)
+                CommandIntent.SHUFFLE -> executeShuffle(plan)
+                CommandIntent.REPEAT -> executeRepeat(plan)
+                CommandIntent.LIKE -> executeLike(plan, like = true)
+                CommandIntent.UNLIKE -> executeLike(plan, like = false)
+                CommandIntent.UNKNOWN -> CommandOutcome("I couldn't map that command.")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Command failed (${error.javaClass.simpleName})")
+            CommandOutcome("That command failed (${error.javaClass.simpleName}).")
+        }
+    }
+
+    // endregion
+
+    // region playlist / mix
+
+    private suspend fun prepareCreatePlaylist(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        val playlistName = params.playlistName
+        val hasArtistTop = !params.artist.isNullOrBlank()
+        if (hasArtistTop) {
+            val artistInput = cleanArtistName(params.artist.orEmpty())
+            onProgress("Searching $artistInput…")
+            val want = (params.trackCount.takeIf { it > 0 } ?: DEFAULT_ARTIST_TOP_COUNT)
+                .coerceIn(1, MAX_PLAYLIST_TRACKS)
+            val local = artistLibraryTracks(artistInput, requested, excluded)
+            val resolvedArtist = local.firstOrNull()?.let { artistOf(it) } ?: artistInput
+            val prepared = ArrayList<PreparedTrack>()
+            val keys = HashSet<String>()
+            local.asSequence().take(want).forEach { track ->
+                val item = preparedFromTrack(track)
+                if (keys.add(trackKey(item))) {
+                    prepared += item
+                }
+            }
+            if (prepared.size < want) {
+                val serviceId = serviceIdForSource(params.source)
+                if (serviceId != null) {
+                    onProgress("Searching $resolvedArtist top songs…")
+                    val external = searchArtistTopSongs(
+                        artist = resolvedArtist,
+                        serviceId = serviceId,
+                        requested = requested,
+                        excluded = excluded,
+                        limit = want - prepared.size
+                    )
+                    external.forEach { song ->
+                        val item = preparedFromSong(song)
+                        if (keys.add(trackKey(item))) {
+                            prepared += item
+                        }
+                    }
+                }
+            }
+            if (prepared.isEmpty()) {
+                return CommandPreparationOutcome.Failed(
+                    "I couldn't find top songs for $artistInput."
+                )
+            }
+            val name = playlistName?.takeIf { it.isNotBlank() }
+                ?: "$resolvedArtist Top Songs"
+            return CommandPreparationOutcome.Ready(
+                CommandPreparation.Playlist(
+                    playlistName = name.take(120),
+                    tracks = prepared.take(want),
+                    summary = "Top songs by $resolvedArtist"
+                )
+            )
+        }
+
+        val sourceTracks: List<TrackEntity> = when {
+            params.query.equals("current queue", ignoreCase = true) ->
+                MusicPlayerController.state.value.queue.filter { trackAllowed(it, requested, excluded) }
+            params.query.equals("radio", ignoreCase = true) -> {
+                val seed = currentTrack()
+                if (seed == null) {
+                    emptyList()
+                } else {
+                    radioLocalTracks(seed, requested, excluded)
+                }
+            }
+            params.mood != null || params.durationMinutes > 0 ->
+                return prepareMix(plan.copy(intent = CommandIntent.MIX), onProgress)
+            params.genre != null -> genreLibraryTracks(params.genre, requested, excluded)
+            params.sort.equals("LIKED", ignoreCase = true) ->
+                trackDao.getFavorites().filter { trackAllowed(it, requested, excluded) }
+            params.sort.equals("RECENT", ignoreCase = true) ->
+                trackDao.getAll().filter { trackAllowed(it, requested, excluded) }
+                    .sortedByDescending { it.addedAt }
+            params.sort.equals("TOP", ignoreCase = true) ->
+                trackDao.getAll().filter { trackAllowed(it, requested, excluded) }
+                    .sortedWith(
+                        compareByDescending<TrackEntity> { it.playCount }
+                            .thenByDescending { it.lastPlayedAt }
+                    )
+            else -> emptyList()
+        }
+        if (sourceTracks.isEmpty()) {
+            return CommandPreparationOutcome.Failed(
+                "I couldn't find tracks for that playlist."
+            )
+        }
+        val limit = params.trackCount.takeIf { it > 0 }?.coerceIn(1, MAX_PLAYLIST_TRACKS)
+            ?: MAX_PLAYLIST_TRACKS
+        val prepared = sourceTracks.take(limit).map { preparedFromTrack(it) }
+        val inferredName = when {
+            playlistName != null -> playlistName
+            params.query.equals("current queue", ignoreCase = true) -> "Current Queue"
+            params.query.equals("radio", ignoreCase = true) -> "Radio Mix"
+            params.genre != null -> "${params.genre} Mix"
+            params.sort.equals("LIKED", ignoreCase = true) -> "Liked Songs"
+            params.sort.equals("RECENT", ignoreCase = true) -> "Recently Added"
+            params.sort.equals("TOP", ignoreCase = true) -> "Most Played"
+            else -> "Command Playlist"
+        }
+        return CommandPreparationOutcome.Ready(
+            CommandPreparation.Playlist(
+                playlistName = inferredName.take(120),
+                tracks = prepared,
+                summary = "${prepared.size} local tracks"
+            )
+        )
+    }
+
+    private suspend fun prepareMix(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        onProgress("Gathering local and discovery ideas…")
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        val candidates = ArrayList<PreparedTrack>()
+        val keys = HashSet<String>()
+
+        val feed = discovery.feed.value
+        val discoveryEntries = (feed.fresh + feed.because).distinctBy { it.id }
+        discoveryEntries.forEach { entry ->
+            val item = preparedFromDiscoveryEntry(entry, requested, excluded) ?: return@forEach
+            if (keys.add(trackKey(item))) {
+                candidates += item
+            }
+        }
+
+        val genreFilter = params.genre?.let { DeepSeekTaxonomy.canonicalGenre(it) ?: it }
+        val moodGenres = moodGenres(params.mood)
+        val local = trackDao.getAll()
+            .filter { trackAllowed(it, requested, excluded) }
+            .map { track ->
+                val genres = genresFor(track.id)
+                val genreMatch = genreFilter != null && genres.any {
+                    DeepSeekTaxonomy.canonicalGenre(it) == genreFilter ||
+                        it.equals(genreFilter, ignoreCase = true)
+                }
+                val moodMatch = moodGenres != null && genres.any {
+                    DeepSeekTaxonomy.canonicalGenre(it) in moodGenres
+                }
+                Triple(track, genreMatch, moodMatch)
+            }
+            .sortedWith(
+                compareByDescending<Triple<TrackEntity, Boolean, Boolean>> {
+                    (if (genreFilter != null) it.second else it.third)
+                }
+                    .thenByDescending { it.first.playCount }
+                    .thenByDescending { it.first.lastPlayedAt }
+                    .thenBy { it.first.title.lowercase(Locale.ROOT) }
+            )
+            .map { it.first }
+        local.forEach { track ->
+            val item = preparedFromTrack(track)
+            if (keys.add(trackKey(item))) {
+                candidates += item
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            val query = buildString {
+                append(params.genre.orEmpty())
+                if (params.mood != null) {
+                    if (isNotEmpty()) append(' ')
+                    append(params.mood)
+                }
+                if (requested.isNotEmpty()) {
+                    if (isNotEmpty()) append(' ')
+                    append(requested.joinToString(" "))
+                }
+                if (isEmpty()) append("music mix")
+            }
+            val serviceId = serviceIdForSource(params.source)
+            if (serviceId != null) {
+                onProgress("Searching $query…")
+                val external = searchSongsForQuery(
+                    query = query,
+                    serviceId = serviceId,
+                    requested = requested,
+                    excluded = excluded,
+                    limit = 10
+                )
+                external.forEach { song ->
+                    val item = preparedFromSong(song)
+                    if (keys.add(trackKey(item))) {
+                        candidates += item
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return CommandPreparationOutcome.Failed("I couldn't build a mix from your library yet.")
+        }
+
+        val targetCount = params.trackCount.takeIf { it > 0 }?.coerceIn(1, MAX_MIX_TRACKS)
+        val durationGoal = params.durationMinutes.takeIf { it > 0 }?.toLong()?.times(60_000L)
+        val selected = ArrayList<PreparedTrack>()
+        var elapsed = 0L
+        for (candidate in candidates) {
+            if (targetCount != null && selected.size >= targetCount) {
+                break
+            }
+            if (durationGoal != null && selected.isNotEmpty()) {
+                if (elapsed + candidate.durationMs > durationGoal) {
+                    if (elapsed >= durationGoal) {
+                        break
+                    }
+                    continue
+                }
+            }
+            selected += candidate
+            elapsed += candidate.durationMs
+            if (durationGoal != null && elapsed >= durationGoal) {
+                break
+            }
+        }
+        if (selected.isEmpty()) {
+            selected += candidates.first()
+            elapsed = candidates.first().durationMs
+        }
+        val name = params.playlistName?.takeIf { it.isNotBlank() } ?: when {
+            !params.mood.isNullOrBlank() -> "${params.mood.titleCaseWords()} Mix"
+            !params.genre.isNullOrBlank() -> "${params.genre} Mix"
+            else -> "Discover Mix"
+        }
+        val summary = buildString {
+            if (params.mood != null) {
+                append(params.mood.titleCaseWords())
+                append(" · ")
+            } else if (params.genre != null) {
+                append(params.genre)
+                append(" · ")
+            }
+            if (durationGoal != null) {
+                append("${params.durationMinutes} min")
+                append(" · ")
+            }
+            append("${selected.size} tracks")
+        }
+        return CommandPreparationOutcome.Ready(
+            CommandPreparation.Playlist(
+                playlistName = name.take(120),
+                tracks = selected,
+                summary = summary
+            )
+        )
+    }
+
+    private suspend fun executePlaylist(
+        plan: CommandPlan,
+        preparation: CommandPreparation?,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val prepared = when (preparation) {
+            is CommandPreparation.Playlist -> preparation
+            else -> {
+                val result = prepare(plan, onProgress)
+                (result as? CommandPreparationOutcome.Ready)?.preparation
+                    as? CommandPreparation.Playlist
+                    ?: return CommandOutcome(
+                        (result as? CommandPreparationOutcome.Failed)?.message
+                            ?: "I couldn't prepare that playlist."
+                    )
+            }
+        }
+        onProgress("Creating \"${prepared.playlistName}\"…")
+        val preExistingIds = HashSet<Long>()
+        prepared.tracks.forEach { item ->
+            val existing = when {
+                item.existingTrackId != null -> repository.getTrack(item.existingTrackId)
+                item.song != null -> repository.findStreamTrack(item.song.serviceId, item.song.url)
+                else -> null
+            }
+            if (existing != null) {
+                preExistingIds += existing.id
+            }
+        }
+        val tracks = materialize(prepared.tracks)
+        if (tracks.isEmpty()) {
+            return CommandOutcome("No tracks could be added to \"${prepared.playlistName}\".")
+        }
+        val playlistId = repository.createPlaylist(prepared.playlistName)
+        repository.addAllToPlaylist(playlistId, tracks.map { it.id })
+        val added = playlistDao.countTracks(playlistId)
+        val name = playlistDao.getById(playlistId)?.name ?: prepared.playlistName
+        val createdIds = tracks.map { it.id }.filter { it !in preExistingIds }
+        val undo: suspend () -> Unit = {
+            repository.deletePlaylist(playlistId)
+            if (createdIds.isNotEmpty()) {
+                repository.deleteTracks(repository.getTracks(createdIds))
+            }
+        }
+        return CommandOutcome(
+            message = "Created \"$name\" with $added tracks.",
+            openPlaylistId = playlistId,
+            openPlaylistAutomatically = true,
+            undo = undo
+        )
+    }
+
+    // endregion
+
+    // region bin / download
+
+    private suspend fun prepareBin(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        onProgress("Finding the track to bin…")
+        val tracks = resolveExplicitTargets(plan, limit = 1)
+        if (tracks.isEmpty()) {
+            return CommandPreparationOutcome.Failed("I couldn't find that track in your Bin.")
+        }
+        val lossless = plan.params.lossless
+        val summary = buildString {
+            append("Bin \"${tracks.first().title}\" by \"${tracks.first().artist}\"")
+            if (lossless) {
+                append(" and download the lossless version")
+            }
+            append('?')
+        }
+        return CommandPreparationOutcome.Ready(
+            CommandPreparation.Tracks(
+                tracks = tracks.map { preparedFromTrack(it) },
+                lossless = lossless,
+                summary = summary
+            )
+        )
+    }
+
+    private suspend fun executeBin(
+        plan: CommandPlan,
+        preparation: CommandPreparation?,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val tracks: List<TrackEntity>
+        val lossless: Boolean
+        if (preparation is CommandPreparation.Tracks) {
+            tracks = materialize(preparation.tracks)
+            lossless = preparation.lossless
+        } else {
+            val result = prepareBin(plan, onProgress)
+            if (result is CommandPreparationOutcome.Failed) {
+                return CommandOutcome(result.message)
+            }
+            val ready = (result as CommandPreparationOutcome.Ready).preparation
+                as? CommandPreparation.Tracks ?: return CommandOutcome("I couldn't bin that track.")
+            tracks = materialize(ready.tracks)
+            lossless = ready.lossless
+        }
+        if (tracks.isEmpty()) {
+            return CommandOutcome("I couldn't find that track in your Bin.")
+        }
+        val current = currentTrack()
+        if (current != null && tracks.any { it.id == current.id }) {
+            runCatching { MusicPlayerController.next(context) }
+        }
+        val sources = tracks.toList()
+        repository.deleteTracks(tracks)
+        val binned = sources.joinToString(", ") { "\"${it.title}\"" }
+        val message = buildString {
+            append("Binned $binned.")
+            if (lossless) {
+                append(' ')
+                sources.forEach { source ->
+                    append(downloadLossless(source, onProgress))
+                    append(' ')
+                }
+            }
+        }.trim()
+        return CommandOutcome(message = message)
+    }
+
+    private suspend fun prepareDownload(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        val params = plan.params
+        val playlistName = params.playlistName?.takeIf { it.isNotBlank() }
+        var tracks: List<TrackEntity> = emptyList()
+        if (playlistName != null) {
+            onProgress("Finding playlist \"$playlistName\"…")
+            val playlist = findPlaylistByName(playlistName)
+                ?: return CommandPreparationOutcome.Failed("I couldn't find the playlist \"$playlistName\".")
+            tracks = playlistDao.getTracks(playlist.id)
+            if (tracks.isEmpty()) {
+                return CommandPreparationOutcome.Failed("That playlist is empty.")
+            }
+        } else {
+            tracks = resolveExplicitTargets(plan, limit = 1)
+        }
+        val prepared = if (tracks.isNotEmpty()) {
+            tracks.map { preparedFromTrack(it) }
+        } else {
+            val candidates = searchPlayCandidates(plan, onProgress)
+            if (candidates.isEmpty()) {
+                return CommandPreparationOutcome.Failed("I couldn't find that track or playlist.")
+            }
+            listOf(preparedFromSong(candidates.first()))
+        }
+        val lossless = params.lossless
+        val summary = buildString {
+            if (prepared.size == 1) {
+                append("Download \"${prepared.first().title}\" by \"${prepared.first().artist}\"")
+            } else {
+                append("Download ${prepared.size} tracks from \"${playlistName ?: "the playlist"}\"")
+            }
+            if (lossless) {
+                append(" as lossless")
+            }
+            append('?')
+        }
+        return CommandPreparationOutcome.Ready(
+            CommandPreparation.Tracks(
+                tracks = prepared,
+                lossless = lossless,
+                summary = summary
+            )
+        )
+    }
+
+    private suspend fun executeDownload(
+        plan: CommandPlan,
+        preparation: CommandPreparation?,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val prepared = when (preparation) {
+            is CommandPreparation.Tracks -> preparation
+            else -> {
+                val result = prepareDownload(plan, onProgress)
+                if (result is CommandPreparationOutcome.Failed) {
+                    return CommandOutcome(result.message)
+                }
+                (result as CommandPreparationOutcome.Ready).preparation
+                    as? CommandPreparation.Tracks
+                    ?: return CommandOutcome("I couldn't prepare that download.")
+            }
+        }
+        val tracks = materialize(prepared.tracks)
+        if (tracks.isEmpty()) {
+            return CommandOutcome("I couldn't find that track or playlist.")
+        }
+        if (prepared.lossless) {
+            val messages = tracks.map { track -> downloadLossless(track, onProgress) }
+            return CommandOutcome(messages.joinToString(" "))
+        }
+        val queuedIds = ArrayList<Long>()
+        var already = 0
+        var noSource = 0
+        for (track in tracks) {
+            if (repository.hasLocalSource(track)) {
+                already++
+                continue
+            }
+            if (track.remoteUrl.isNullOrBlank()) {
+                noSource++
+                continue
+            }
+            if (track.downloadState == DOWNLOAD_QUEUED || track.downloadState == DOWNLOADING) {
+                continue
+            }
+            repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
+            queuedIds += track.id
+        }
+        if (queuedIds.isEmpty()) {
+            return CommandOutcome(
+                when {
+                    already > 0 -> "Already downloaded."
+                    noSource > 0 -> "Those tracks have no remote source to download."
+                    else -> "Those downloads are already in progress."
+                }
+            )
+        }
+        if (queuedIds.size == 1) {
+            AudioDownloadWorker.enqueue(context, queuedIds.first())
+        } else {
+            AudioDownloadWorker.enqueueBatch(context, queuedIds)
+        }
+        return CommandOutcome(
+            "Queued ${queuedIds.size} download${if (queuedIds.size == 1) "" else "s"}."
+        )
+    }
+
+    private suspend fun downloadLossless(
+        source: TrackEntity,
+        onProgress: (String) -> Unit
+    ): String {
+        val stillInLibrary = repository.getTrack(source.id) != null
+        if (stillInLibrary && isLosslessTrack(source)) {
+            return "\"${source.title}\" is already lossless."
+        }
+        val localCopy = findLocalLosslessCopy(source)
+        if (localCopy != null) {
+            return "A lossless copy of \"${source.title}\" is already in your Bin."
+        }
+        onProgress("Searching Bandcamp for a lossless version of \"${source.title}\"…")
+        val song = searchBandcampMatch(source)
+            ?: return "No lossless source found for \"${source.title}\"."
+        val track = ensureSong(song) ?: return "Could not prepare the lossless download."
+        if (repository.hasLocalSource(track)) {
+            return "\"${track.title}\" is already downloaded."
+        }
+        if (track.downloadState != DOWNLOAD_QUEUED && track.downloadState != DOWNLOADING) {
+            repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
+            AudioDownloadWorker.enqueue(context, track.id)
+        }
+        return "Queued lossless download: \"${track.title}\" by \"${track.artist}\"."
+    }
+
+    private suspend fun findLocalLosslessCopy(source: TrackEntity): TrackEntity? {
+        val sourceTags = DiscoveryVersionTags.fromTrack(source)
+        var best: TrackEntity? = null
+        var bestScore = 0.0
+        for (track in trackDao.getAll()) {
+            if (track.id == source.id) {
+                continue
+            }
+            if (!DiscoveryVersionTags.same(DiscoveryVersionTags.fromTrack(track), sourceTags)) {
+                continue
+            }
+            if (!isLosslessTrack(track)) {
+                continue
+            }
+            val title = DiscoveryMatch.titleSimilarity(source.title, track.title)
+            val artist = DiscoveryMatch.artistSimilarity(
+                artistOf(source),
+                artistOf(track),
+                track.title
+            )
+            if (title >= 0.65 && artist >= 0.5 && title + artist > bestScore) {
+                best = track
+                bestScore = title + artist
+            }
+        }
+        return best
+    }
+
+    private suspend fun searchBandcampMatch(source: TrackEntity): CommandSong? {
+        val query = "${artistOf(source)} ${source.title}".trim()
+        val items = safeSearch(SERVICE_BANDCAMP, query, 8)
+        val requested = DiscoveryVersionTags.fromTrack(source)
+        val sourceDuration = source.durationMs.takeIf { it > 0 }?.div(1000)
+        val best = items.mapNotNull { item ->
+            val tags = DiscoveryVersionTags.extract(item.name)
+            if (!tagsAllowed(tags, requested, emptySet())) {
+                return@mapNotNull null
+            }
+            val score = DiscoveryMatch.score(
+                candidateTitle = source.title,
+                candidateArtist = artistOf(source),
+                candidateDurationSec = sourceDuration,
+                resultTitle = item.name.orEmpty(),
+                resultArtist = item.uploaderName.orEmpty(),
+                resultDurationSec = item.duration.takeIf { it > 0 }
+            )
+            if (score < 0.55) null else item to score
+        }.maxByOrNull { it.second }?.first ?: return null
+        return best.toCommandSong(SERVICE_BANDCAMP)
+    }
+
+    // endregion
+
+    // region playback / queue / radio
+
+    private suspend fun executePlay(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val params = plan.params
+        if (params.playlistName != null) {
+            val playlist = findPlaylistByName(params.playlistName)
+                ?: return CommandOutcome("I couldn't find the playlist \"${params.playlistName}\".")
+            val tracks = playlistDao.getTracks(playlist.id)
+            if (tracks.isEmpty()) {
+                return CommandOutcome("That playlist is empty.")
+            }
+            MusicPlayerController.playQueue(context, tracks, 0)
+            if (params.shuffle) {
+                ensureShuffle()
+            }
+            return CommandOutcome("Playing \"${playlist.name}\" (${tracks.size} tracks).")
+        }
+        val current = currentTrack()
+        if (isCurrentOnly(params) && current != null) {
+            if (!MusicPlayerController.state.value.isPlaying) {
+                MusicPlayerController.toggle(context)
+            }
+            return CommandOutcome("Playing \"${current.title}\".")
+        }
+        if (targetLabel(params).isBlank()) {
+            if (current == null) {
+                return CommandOutcome("Nothing is playing. Try \"play Drake\" or \"search ...\".")
+            }
+            if (!MusicPlayerController.state.value.isPlaying) {
+                MusicPlayerController.toggle(context)
+            }
+            return CommandOutcome("Playing \"${current.title}\".")
+        }
+        onProgress("Finding ${targetLabel(params)}…")
+        val tracks = resolvePlaybackTracks(plan, onProgress)
+        if (tracks.isEmpty()) {
+            val query = searchQueryFor(plan)
+            return CommandOutcome(
+                message = "I couldn't find \"${targetLabel(params)}\". Try searching for it.",
+                openSearchQuery = query.ifBlank { null },
+                openSearchServiceId = params.source?.let { serviceIdForSource(it) }
+            )
+        }
+        MusicPlayerController.playQueue(context, tracks, 0)
+        if (params.shuffle) {
+            ensureShuffle()
+        }
+        val first = tracks.first()
+        val message = if (tracks.size == 1) {
+            "Playing \"${first.title}\" by \"${first.artist}\"."
+        } else {
+            "Playing \"${first.title}\" and ${tracks.size - 1} more."
+        }
+        return CommandOutcome(message)
+    }
+
+    private suspend fun executeQueue(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val params = plan.params
+        val tracks: List<TrackEntity> = if (params.playlistName != null) {
+            val playlist = findPlaylistByName(params.playlistName)
+                ?: return CommandOutcome("I couldn't find the playlist \"${params.playlistName}\".")
+            playlistDao.getTracks(playlist.id)
+        } else {
+            val current = currentTrack()
+            if (isCurrentOnly(params) && current != null) {
+                listOf(current)
+            } else {
+                resolvePlaybackTracks(plan, onProgress)
+            }
+        }
+        if (tracks.isEmpty()) {
+            return CommandOutcome("I couldn't find anything to queue.")
+        }
+        MusicPlayerController.addToQueue(context, tracks, playNext = params.queueNext)
+        val first = tracks.first()
+        return CommandOutcome(
+            if (params.queueNext) {
+                "Playing next: \"${first.title}\"."
+            } else {
+                "Added ${tracks.size} track${if (tracks.size == 1) "" else "s"} to the queue."
+            }
+        )
+    }
+
+    private suspend fun executeRadio(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val seed = if (isCurrentOnly(plan.params)) {
+            currentTrack()
+        } else {
+            findLibraryMatches(plan).firstOrNull()
+        } ?: return CommandOutcome("Play or name a song to start radio.")
+        onProgress("Building radio from \"${seed.title}\"…")
+        val requested = DiscoveryVersionTags.normalize(plan.params.versionTags)
+        val excluded = expandTags(plan.params.excludeVersionTags)
+        val tracks = ArrayList<TrackEntity>()
+        val ids = HashSet<Long>()
+        tracks += seed
+        ids += seed.id
+        radioLocalTracks(seed, requested, excluded).forEach { track ->
+            if (ids.add(track.id)) {
+                tracks += track
+            }
+        }
+        val feed = discovery.feed.value
+        (feed.because + feed.fresh).distinctBy { it.id }.forEach { entry ->
+            if (tracks.size >= MAX_RADIO_TRACKS) {
+                return@forEach
+            }
+            val prepared = preparedFromDiscoveryEntry(entry, requested, excluded) ?: return@forEach
+            val track = materialize(listOf(prepared)).firstOrNull() ?: return@forEach
+            if (ids.add(track.id)) {
+                tracks += track
+            }
+        }
+        MusicPlayerController.playQueue(context, tracks.take(MAX_RADIO_TRACKS), 0)
+        return CommandOutcome("Radio started from \"${seed.title}\" (${tracks.size} tracks).")
+    }
+
+    private suspend fun resolvePlaybackTracks(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): List<TrackEntity> {
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        if (!params.genre.isNullOrBlank() && !isCurrentOnly(params) &&
+            params.query?.takeIf { it.isNotBlank() }?.let {
+                it.equals(params.genre, ignoreCase = true) ||
+                    DeepSeekTaxonomy.canonicalGenre(it) != null
+            } != false
+        ) {
+            val genreTracks = genreLibraryTracks(params.genre, requested, excluded)
+            if (genreTracks.isNotEmpty()) {
+                return genreTracks.take(MAX_PLAY_QUEUE_TRACKS)
+            }
+        }
+        val local = findLibraryMatches(plan)
+        if (local.isNotEmpty()) {
+            return local.take(MAX_PLAY_QUEUE_TRACKS)
+        }
+        if (serviceIdForSource(params.source) == null) {
+            return emptyList()
+        }
+        onProgress("Searching for ${targetLabel(params)}…")
+        val songs = searchPlayCandidates(plan, onProgress)
+        if (songs.isEmpty()) {
+            return emptyList()
+        }
+        val tracks = songs.take(MAX_EXTERNAL_PLAY_TRACKS).mapNotNull { song ->
+            ensureSong(song)
+        }.distinctBy { it.id }
+        return tracks
+    }
+
+    private suspend fun searchPlayCandidates(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): List<CommandSong> {
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        val baseQuery = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
+            ?: listOfNotNull(params.artist, params.title).filter { it.isNotBlank() }
+                .joinToString(" ")
+                .takeIf { it.isNotBlank() }
+            ?: return emptyList()
+        val sourceValue = params.source
+        val serviceId = if (sourceValue == null) SERVICE_YOUTUBE
+        else serviceIdForSource(sourceValue) ?: return emptyList()
+        val tagsQuery = requested.joinToString(" ").takeIf { it.isNotBlank() }
+        val query = listOf(baseQuery, tagsQuery).filterNotNull().joinToString(" ").trim()
+        onProgress("Searching $baseQuery…")
+        val items = safeSearch(serviceId, query, 12)
+        if (items.isEmpty()) {
+            val fallback = safeSearch(serviceId, baseQuery, 12)
+            return scoreSearchItems(plan, fallback, requested, excluded, serviceId)
+        }
+        return scoreSearchItems(plan, items, requested, excluded, serviceId)
+    }
+
+    private fun scoreSearchItems(
+        plan: CommandPlan,
+        items: List<StreamInfoItem>,
+        requested: Set<String>,
+        excluded: Set<String>,
+        serviceId: Int
+    ): List<CommandSong> {
+        val params = plan.params
+        val freeTextQuery = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
+        return items.mapNotNull { item ->
+            val tags = DiscoveryVersionTags.extract(item.name)
+            if (!tagsAllowed(tags, requested, excluded)) {
+                return@mapNotNull null
+            }
+            val title = item.name.orEmpty()
+            val uploader = item.uploaderName.orEmpty()
+            val durationSec = item.duration.takeIf { it > 0 }
+            val score = when {
+                freeTextQuery != null -> {
+                    val titleScore = DiscoveryMatch.titleSimilarity(freeTextQuery, title)
+                    val artistScore = DiscoveryMatch.artistSimilarity(
+                        freeTextQuery,
+                        uploader,
+                        title
+                    )
+                    if (titleScore < 0.5 && artistScore < 0.8) {
+                        return@mapNotNull null
+                    }
+                    val durationScore = DiscoveryMatch.durationScore(null, durationSec)
+                    0.6 * titleScore + 0.3 * artistScore + 0.1 * durationScore
+                }
+                !params.title.isNullOrBlank() -> {
+                    if (!params.artist.isNullOrBlank() &&
+                        !DiscoveryMatch.artistCompatible(params.artist, uploader, title)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    DiscoveryMatch.score(
+                        candidateTitle = params.title,
+                        candidateArtist = params.artist.orEmpty(),
+                        candidateDurationSec = null,
+                        resultTitle = title,
+                        resultArtist = uploader,
+                        resultDurationSec = durationSec
+                    )
+                }
+                !params.artist.isNullOrBlank() ->
+                    DiscoveryMatch.artistSimilarity(params.artist, uploader, title)
+                else -> 0.0
+            }
+            if (freeTextQuery == null && score < DISCOVERY_PLAY_THRESHOLD) {
+                null
+            } else {
+                item to score
+            }
+        }.sortedByDescending { it.second }
+            .map { it.first.toCommandSong(serviceId) }
+    }
+
+    private suspend fun searchArtistTopSongs(
+        artist: String,
+        serviceId: Int,
+        requested: Set<String>,
+        excluded: Set<String>,
+        limit: Int
+    ): List<CommandSong> {
+        if (limit <= 0) {
+            return emptyList()
+        }
+        val out = ArrayList<CommandSong>()
+        val seen = HashSet<String>()
+        val tagSuffix = requested.joinToString(" ")
+            .takeIf { it.isNotBlank() }
+            ?.let { " $it" }
+            .orEmpty()
+        val queries = listOf("$artist top songs$tagSuffix", "$artist$tagSuffix")
+        for (query in queries) {
+            if (out.size >= limit) {
+                break
+            }
+            val items = safeSearch(serviceId, query, 20)
+            for (item in items) {
+                if (out.size >= limit) {
+                    break
+                }
+                val tags = DiscoveryVersionTags.extract(item.name)
+                if (!tagsAllowed(tags, requested, excluded)) {
+                    continue
+                }
+                val uploader = item.uploaderName.orEmpty()
+                val title = item.name.orEmpty()
+                if (!DiscoveryMatch.artistCompatible(artist, uploader, title)) {
+                    continue
+                }
+                val song = item.toCommandSong(serviceId)
+                if (seen.add(song.url)) {
+                    out += song
+                }
+            }
+        }
+        return out
+    }
+
+    private suspend fun searchSongsForQuery(
+        query: String,
+        serviceId: Int,
+        requested: Set<String>,
+        excluded: Set<String>,
+        limit: Int
+    ): List<CommandSong> {
+        val items = safeSearch(serviceId, query, limit)
+        return items.mapNotNull { item ->
+            if (!tagsAllowed(DiscoveryVersionTags.extract(item.name), requested, excluded)) {
+                return@mapNotNull null
+            }
+            item.toCommandSong(serviceId)
+        }.take(limit)
+    }
+
+    private suspend fun radioLocalTracks(
+        seed: TrackEntity,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): List<TrackEntity> {
+        val genreMap = genreDao.getAllGenreNames()
+            .groupBy({ it.trackId }, { it.name })
+        val seedArtist = MetadataNormalizer.normalizeName(artistOf(seed))
+        val seedGenres = genreMap[seed.id].orEmpty().map {
+            DeepSeekTaxonomy.canonicalGenre(it) ?: it.lowercase(Locale.ROOT)
+        }.toSet()
+        return trackDao.getAll().asSequence()
+            .filter { it.id != seed.id && trackAllowed(it, requested, excluded) }
+            .map { track ->
+                val sameArtist = seedArtist.isNotEmpty() &&
+                    MetadataNormalizer.normalizeName(artistOf(track)) == seedArtist
+                val shared = genreMap[track.id].orEmpty().count { genre ->
+                    val canonical = DeepSeekTaxonomy.canonicalGenre(genre)
+                        ?: genre.lowercase(Locale.ROOT)
+                    canonical in seedGenres
+                }
+                if (sameArtist || shared > 0) {
+                    track to (if (sameArtist) 10 else 0) + shared * 2
+                } else {
+                    null
+                }
+            }
+            .filterNotNull()
+            .sortedWith(
+                compareByDescending<Pair<TrackEntity, Int>> { it.second }
+                    .thenByDescending { it.first.playCount }
+                    .thenByDescending { it.first.lastPlayedAt }
+            )
+            .map { it.first }
+            .take(MAX_RADIO_TRACKS)
+            .toList()
+    }
+
+    // endregion
+
+    // region search / library / tags / controls
+
+    private fun executeSearch(plan: CommandPlan): CommandOutcome {
+        val params = plan.params
+        val query = params.query?.trim().orEmpty().ifBlank { targetLabel(params) }
+        if (query.isBlank()) {
+            return CommandOutcome("What should I search for?")
+        }
+        if (params.source.equals("LOCAL", ignoreCase = true)) {
+            return CommandOutcome(
+                message = "Showing local matches for \"$query\".",
+                libraryFilter = CommandLibraryFilter.Text(query)
+            )
+        }
+        val serviceId = params.source?.let { serviceIdForSource(it) }
+        return CommandOutcome(
+            message = "Searching for \"$query\".",
+            openSearchQuery = query,
+            openSearchServiceId = serviceId
+        )
+    }
+
+    private fun executeFilterLibrary(plan: CommandPlan): CommandOutcome {
+        val raw = (plan.params.query?.takeIf { it.isNotBlank() }
+            ?: plan.params.rawCommand.orEmpty()).lowercase(Locale.ROOT)
+        val filter = when {
+            plan.params.lossless || raw.contains("flac") || raw.contains("lossless") ||
+                raw.contains("wav") || raw.contains("alac") -> CommandLibraryFilter.Lossless
+            raw.contains("missing genre") -> CommandLibraryFilter.MissingGenre
+            raw.contains("liked") || raw.contains("favorite") ||
+                raw.contains("favourite") -> CommandLibraryFilter.Liked
+            raw.contains("artists") && (raw.contains("not played") ||
+                raw.contains("haven't played") || raw.contains("havent played")) ->
+                CommandLibraryFilter.ArtistsNotPlayed(
+                    daysFromQuery(raw, defaultDays = 90)
+                )
+            raw.contains("downloaded") -> CommandLibraryFilter.DownloadedWithin(
+                daysFromQuery(raw, defaultDays = 7)
+            )
+            else -> CommandLibraryFilter.Text(plan.params.query.orEmpty().trim())
+        }
+        val label = (filter as? CommandLibraryFilter.Text)?.query?.takeIf { it.isNotBlank() }
+            ?.let { "Showing local matches for \"$it\"." }
+            ?: "Showing ${filter.label}."
+        return CommandOutcome(message = label, libraryFilter = filter)
+    }
+
+    private suspend fun executeTag(plan: CommandPlan): CommandOutcome {
+        val params = plan.params
+        val track = if (isCurrentOnly(params)) {
+            currentTrack()
+        } else {
+            findLibraryMatches(plan).firstOrNull() ?: currentTrack()
+        } ?: return CommandOutcome("There is no current track to tag.")
+        if (!params.genre.isNullOrBlank()) {
+            val oldGenres = genreDao.namesForTrack(track.id)
+            val genre = DeepSeekTaxonomy.canonicalGenre(params.genre) ?: params.genre.trim()
+            repository.setManualGenres(track.id, listOf(genre))
+            val undo: suspend () -> Unit = {
+                repository.setManualGenres(track.id, oldGenres)
+            }
+            return CommandOutcome(
+                message = "Set the genre of \"${track.title}\" to $genre.",
+                undo = undo
+            )
+        }
+        if (params.versionTags.isNotEmpty()) {
+            val oldTrack = track
+            val oldTags = VersionTagJson.decode(oldTrack.versionTagsJson)
+            val newTags = DiscoveryVersionTags.normalize(oldTags + params.versionTags)
+            repository.updateTrack(
+                oldTrack.copy(
+                    versionTagsJson = VersionTagJson.encode(newTags.toList()),
+                    needsEnrichment = false
+                )
+            )
+            val undo: suspend () -> Unit = {
+                repository.updateTrack(oldTrack)
+            }
+            return CommandOutcome(
+                message = "Marked \"${track.title}\" as ${newTags.joinToString(", ")}.",
+                undo = undo
+            )
+        }
+        return CommandOutcome("Tell me which genre or version tag to set.")
+    }
+
+    private fun executeSleepTimer(plan: CommandPlan): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Play something first, then I can set a sleep timer.")
+        }
+        val minutes = plan.params.durationMinutes
+        if (minutes <= 0) {
+            MusicPlayerController.setSleepTimer(context, 0)
+            return CommandOutcome("Sleep timer cancelled.")
+        }
+        MusicPlayerController.setSleepTimer(context, minutes)
+        return CommandOutcome("Sleep timer set for $minutes minutes.")
+    }
+
+    private fun executePause(): CommandOutcome {
+        val state = MusicPlayerController.state.value
+        if (!state.hasTrack) {
+            return CommandOutcome("Nothing is playing.")
+        }
+        if (state.isPlaying) {
+            MusicPlayerController.toggle(context)
+            return CommandOutcome("Paused.")
+        }
+        return CommandOutcome("Playback is already paused.")
+    }
+
+    private fun executeResume(): CommandOutcome {
+        val state = MusicPlayerController.state.value
+        if (!state.hasTrack) {
+            return CommandOutcome("Nothing is paused. Try \"play Drake\".")
+        }
+        if (!state.isPlaying) {
+            MusicPlayerController.toggle(context)
+        }
+        return CommandOutcome("Resumed \"${state.current?.title.orEmpty()}\".")
+    }
+
+    private fun executeNext(): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Nothing is playing.")
+        }
+        MusicPlayerController.next(context)
+        return CommandOutcome("Next track.")
+    }
+
+    private fun executePrevious(): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Nothing is playing.")
+        }
+        MusicPlayerController.previous(context)
+        return CommandOutcome("Previous track.")
+    }
+
+    private fun executeStop(): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Nothing is playing.")
+        }
+        MusicPlayerController.stop(context)
+        return CommandOutcome("Stopped playback.")
+    }
+
+    private fun executeVolume(plan: CommandPlan): CommandOutcome {
+        val manager = context.getSystemService(AudioManager::class.java)
+            ?: return CommandOutcome("Volume control is unavailable on this device.")
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val target = when {
+            plan.params.volumePercent != null ->
+                (max * plan.params.volumePercent!!.coerceIn(0, 100) / 100f).toInt()
+                    .coerceIn(0, max)
+            plan.params.query.equals("up", ignoreCase = true) ->
+                (current + max / 10).coerceAtMost(max)
+            plan.params.query.equals("down", ignoreCase = true) ->
+                (current - max / 10).coerceAtLeast(0)
+            else -> return CommandOutcome("Tell me a volume level from 0 to 100.")
+        }
+        runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+            .onFailure { return CommandOutcome("I couldn't change the volume.") }
+        return CommandOutcome("Volume set to ${(target * 100 / max)}%.")
+    }
+
+    private fun executeMute(plan: CommandPlan): CommandOutcome {
+        val manager = context.getSystemService(AudioManager::class.java)
+            ?: return CommandOutcome("Mute is unavailable on this device.")
+        val mute = !plan.params.query.equals("off", ignoreCase = true)
+        runCatching {
+            manager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE,
+                0
+            )
+        }.onFailure { return CommandOutcome("I couldn't change mute.") }
+        return CommandOutcome(if (mute) "Muted." else "Unmuted.")
+    }
+
+    private fun executeShuffle(plan: CommandPlan): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Play something first, then I can shuffle.")
+        }
+        val desired = !plan.params.query.equals("off", ignoreCase = true)
+        if (MusicPlayerController.state.value.shuffle != desired) {
+            MusicPlayerController.toggleShuffle(context)
+        }
+        return CommandOutcome(if (desired) "Shuffle on." else "Shuffle off.")
+    }
+
+    private fun executeRepeat(plan: CommandPlan): CommandOutcome {
+        if (!MusicPlayerController.state.value.hasTrack) {
+            return CommandOutcome("Play something first, then I can change repeat.")
+        }
+        val mode = when (plan.params.repeatMode?.uppercase(Locale.ROOT)) {
+            "ONE", "THIS" -> PlaybackQueue.REPEAT_ONE
+            "OFF" -> PlaybackQueue.REPEAT_OFF
+            else -> PlaybackQueue.REPEAT_ALL
+        }
+        MusicPlayerController.setRepeatMode(context, mode)
+        return CommandOutcome(
+            when (mode) {
+                PlaybackQueue.REPEAT_ONE -> "Repeat one."
+                PlaybackQueue.REPEAT_OFF -> "Repeat off."
+                else -> "Repeat all."
+            }
+        )
+    }
+
+    private suspend fun executeLike(plan: CommandPlan, like: Boolean): CommandOutcome {
+        val track = if (isCurrentOnly(plan.params)) {
+            currentTrack()
+        } else {
+            findLibraryMatches(plan).firstOrNull() ?: currentTrack()
+        } ?: return CommandOutcome("There is no current track to like.")
+        val wasFavorite = track.isFavorite
+        if (wasFavorite == like) {
+            return CommandOutcome(
+                if (like) "Already liked \"${track.title}\"."
+                else "Already not liked \"${track.title}\"."
+            )
+        }
+        repository.setFavorite(track.id, like)
+        val undo: suspend () -> Unit = {
+            repository.setFavorite(track.id, wasFavorite)
+        }
+        return CommandOutcome(
+            message = if (like) "Liked \"${track.title}\"." else "Unliked \"${track.title}\".",
+            undo = undo
+        )
+    }
+
+    // endregion
+
+    // region resolution helpers
+
+    private fun currentTrack(): TrackEntity? = MusicPlayerController.state.value.current
+
+    private fun artistOf(track: TrackEntity): String =
+        (track.primaryArtistName ?: track.artist).trim()
+
+    private fun targetLabel(params: CommandParams): String {
+        if (params.query != null && !isCurrentOnly(params) &&
+            params.query != "current queue" && params.query != "radio"
+        ) {
+            return params.query
+        }
+        if (!params.playlistName.isNullOrBlank()) {
+            return params.playlistName
+        }
+        val parts = listOfNotNull(
+            params.artist?.takeIf { it.isNotBlank() },
+            params.title?.takeIf { it.isNotBlank() }
+        )
+        if (parts.isNotEmpty()) {
+            return parts.joinToString(" ")
+        }
+        if (!params.genre.isNullOrBlank()) {
+            return params.genre
+        }
+        if (!params.mood.isNullOrBlank()) {
+            return params.mood
+        }
+        return ""
+    }
+
+    private fun isCurrentOnly(params: CommandParams): Boolean {
+        val query = params.query?.trim()?.lowercase(Locale.ROOT)
+        if (query == "current" || query == "this" || query == "this song" ||
+            query == "current track" || query == "it"
+        ) {
+            return true
+        }
+        return query.isNullOrBlank() && params.artist.isNullOrBlank() &&
+            params.title.isNullOrBlank() && params.genre.isNullOrBlank() &&
+            params.playlistName.isNullOrBlank()
+    }
+
+    private fun searchQueryFor(plan: CommandPlan): String {
+        val params = plan.params
+        val base = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
+            ?: listOfNotNull(params.artist, params.title).filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { params.genre.orEmpty() }
+                .ifBlank { params.mood.orEmpty() }
+        val tags = DiscoveryVersionTags.normalize(params.versionTags).joinToString(" ")
+        return listOf(base, tags).filter { it.isNotBlank() }.joinToString(" ").trim()
+    }
+
+    private fun serviceIdForSource(source: String?): Int? = when (source?.trim()?.uppercase()) {
+        null, "" -> SERVICE_YOUTUBE
+        "YOUTUBE" -> SERVICE_YOUTUBE
+        "SOUNDCLOUD" -> SERVICE_SOUNDCLOUD
+        "BANDCAMP" -> SERVICE_BANDCAMP
+        "LOCAL" -> null
+        else -> SERVICE_YOUTUBE
+    }
+
+    private fun cleanArtistName(value: String): String = value.trim()
+        .removeSuffix("'s")
+        .removeSuffix("'")
+        .removeSuffix("’s")
+        .trim()
+
+    private fun expandTags(tags: Collection<String>): Set<String> {
+        val normalized = DiscoveryVersionTags.normalize(tags)
+        val result = LinkedHashSet<String>()
+        normalized.forEach { tag ->
+            result += tag
+            if (tag == "Slowed + Reverb") {
+                result += "Slowed"
+                result += "Reverb"
+            }
+        }
+        if (result.contains("Slowed") && result.contains("Reverb") &&
+            !result.contains("Slowed + Reverb")
+        ) {
+            result += "Slowed + Reverb"
+        }
+        return result
+    }
+
+    private fun tagsAllowed(
+        trackTags: Set<String>,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): Boolean {
+        val normalizedTrack = DiscoveryVersionTags.normalize(trackTags)
+        val normalizedRequested = DiscoveryVersionTags.normalize(requested)
+        val expandedTrack = expandTags(normalizedTrack)
+        val expandedExcluded = expandTags(excluded)
+        if (expandedTrack.any { it in expandedExcluded }) {
+            return false
+        }
+        if (normalizedRequested.isEmpty()) {
+            return normalizedTrack.isEmpty()
+        }
+        return DiscoveryVersionTags.same(normalizedTrack, normalizedRequested)
+    }
+
+    private fun trackAllowed(
+        track: TrackEntity,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): Boolean = tagsAllowed(DiscoveryVersionTags.fromTrack(track), requested, excluded)
+
+    private suspend fun genresFor(trackId: Long): List<String> =
+        genreDao.namesForTrack(trackId)
+
+    private suspend fun findLibraryMatches(plan: CommandPlan): List<TrackEntity> {
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        return trackDao.getAll().asSequence()
+            .filter { trackAllowed(it, requested, excluded) }
+            .map { track -> track to libraryScore(track, params) }
+            .filter { it.second >= LIBRARY_MATCH_THRESHOLD }
+            .sortedWith(
+                compareByDescending<Pair<TrackEntity, Double>> { it.second }
+                    .thenByDescending { it.first.playCount }
+                    .thenByDescending { it.first.lastPlayedAt }
+                    .thenBy { it.first.title.lowercase(Locale.ROOT) }
+            )
+            .map { it.first }
+            .toList()
+    }
+
+    private fun libraryScore(track: TrackEntity, params: CommandParams): Double {
+        val artist = artistOf(track)
+        val query = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
+        val artistParam = params.artist?.takeIf { it.isNotBlank() }
+        val titleParam = params.title?.takeIf { it.isNotBlank() }
+        val scores = ArrayList<Double>(3)
+        if (query != null) {
+            val combined = "$artist ${track.title}"
+            scores += maxOf(
+                DiscoveryMatch.titleSimilarity(query, combined),
+                DiscoveryMatch.titleSimilarity(query, track.title)
+            )
+        }
+        if (artistParam != null) {
+            val artistSim = DiscoveryMatch.artistSimilarity(artistParam, artist, track.title)
+            scores += if (titleParam != null) {
+                0.55 * DiscoveryMatch.titleSimilarity(titleParam, track.title) +
+                    0.45 * artistSim
+            } else {
+                artistSim
+            }
+        } else if (titleParam != null) {
+            scores += DiscoveryMatch.titleSimilarity(titleParam, track.title)
+        }
+        return scores.maxOrNull() ?: 0.0
+    }
+
+    private suspend fun artistLibraryTracks(
+        artist: String,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): List<TrackEntity> = trackDao.getAll().asSequence()
+        .filter { trackAllowed(it, requested, excluded) }
+        .map { track ->
+            val sim = DiscoveryMatch.artistSimilarity(artist, artistOf(track), track.title)
+            track to sim
+        }
+        .filter { it.second >= ARTIST_MATCH_THRESHOLD }
+        .sortedWith(
+            compareByDescending<Pair<TrackEntity, Double>> { it.second }
+                .thenByDescending { it.first.playCount }
+                .thenByDescending { it.first.lastPlayedAt }
+                .thenBy { it.first.title.lowercase(Locale.ROOT) }
+        )
+        .map { it.first }
+        .toList()
+
+    private suspend fun genreLibraryTracks(
+        genre: String,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): List<TrackEntity> {
+        val canonical = DeepSeekTaxonomy.canonicalGenre(genre)
+        val genreMap = genreDao.getAllGenreNames().groupBy({ it.trackId }, { it.name })
+        return trackDao.getAll().asSequence()
+            .filter { trackAllowed(it, requested, excluded) }
+            .filter { track ->
+                genreMap[track.id].orEmpty().any { name ->
+                    name.equals(genre, ignoreCase = true) ||
+                        (canonical != null && DeepSeekTaxonomy.canonicalGenre(name) == canonical)
+                }
+            }
+            .sortedWith(
+                compareByDescending<TrackEntity> { it.playCount }
+                    .thenByDescending { it.lastPlayedAt }
+                    .thenBy { it.title.lowercase(Locale.ROOT) }
+            )
+            .toList()
+    }
+
+    private suspend fun resolveExplicitTargets(
+        plan: CommandPlan,
+        limit: Int
+    ): List<TrackEntity> {
+        val params = plan.params
+        if (isCurrentOnly(params)) {
+            return listOfNotNull(currentTrack()).take(limit)
+        }
+        return findLibraryMatches(plan).take(limit)
+    }
+
+    private suspend fun findPlaylistByName(name: String): PlaylistEntity? {
+        val clean = name.trim()
+        if (clean.isEmpty()) {
+            return null
+        }
+        val all = playlistDao.getAll()
+        return all.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+            ?: all.firstOrNull { it.name.contains(clean, ignoreCase = true) }
+            ?: all.firstOrNull { clean.contains(it.name, ignoreCase = true) }
+    }
+
+    private suspend fun materialize(tracks: List<PreparedTrack>): List<TrackEntity> {
+        val result = ArrayList<TrackEntity>()
+        val seen = HashSet<Long>()
+        tracks.forEach { prepared ->
+            val track = when {
+                prepared.existingTrackId != null -> repository.getTrack(prepared.existingTrackId)
+                prepared.song != null -> ensureSong(prepared.song)
+                else -> null
+            } ?: return@forEach
+            if (seen.add(track.id)) {
+                result += track
+            }
+        }
+        return result
+    }
+
+    private suspend fun ensureSong(song: CommandSong): TrackEntity? = runCatching {
+        repository.ensureStreamTrack(
+            serviceId = song.serviceId,
+            url = song.url,
+            title = song.title.ifBlank { "Untitled" },
+            artist = song.artist,
+            durationMs = song.durationMs,
+            thumbnailUrl = song.thumbnailUrl
+        )
+    }.getOrNull()
+
+    private suspend fun preparedFromDiscoveryEntry(
+        entry: DiscoveryEntry,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): PreparedTrack? {
+        if (entry.ownership == DiscoveryOwnership.OWNED) {
+            val track = entry.existingTrackId?.let { repository.getTrack(it) }
+                ?: entry.localTrackId?.let { repository.getTrack(it) }
+            if (track != null) {
+                return if (trackAllowed(track, requested, excluded)) {
+                    preparedFromTrack(track)
+                } else {
+                    null
+                }
+            }
+        }
+        val song = entry.resolvedSong ?: return null
+        val commandSong = CommandSong(
+            serviceId = song.serviceId,
+            url = song.url,
+            title = song.title,
+            artist = song.artist,
+            durationMs = song.durationMs,
+            thumbnailUrl = song.thumbnailUrl ?: entry.artworkUrl
+        )
+        return if (tagsAllowed(DiscoveryVersionTags.extract(song.title), requested, excluded)) {
+            preparedFromSong(commandSong)
+        } else {
+            null
+        }
+    }
+
+    private fun preparedFromTrack(track: TrackEntity) = PreparedTrack(
+        existingTrackId = track.id,
+        title = track.title,
+        artist = artistOf(track),
+        durationMs = track.durationMs,
+        versionTags = DiscoveryVersionTags.fromTrack(track)
+    )
+
+    private fun preparedFromSong(song: CommandSong) = PreparedTrack(
+        song = song,
+        title = song.title,
+        artist = song.artist,
+        durationMs = song.durationMs,
+        versionTags = DiscoveryVersionTags.extract(song.title)
+    )
+
+    private fun trackKey(item: PreparedTrack): String = listOf(
+        MetadataNormalizer.normalizeTitle(item.title),
+        MetadataNormalizer.normalizeName(item.artist),
+        DiscoveryVersionTags.normalize(item.versionTags).sorted().joinToString(",")
+    ).joinToString("|")
+
+    private suspend fun isLosslessTrack(track: TrackEntity): Boolean {
+        if (audioFileDao.getForTrack(track.id).any { it.isLossless && !it.isQuarantined }) {
+            return true
+        }
+        val mime = track.mimeType.orEmpty().lowercase(Locale.ROOT)
+        val uri = (track.mediaUri ?: track.sourceUri).orEmpty().lowercase(Locale.ROOT)
+        return mime.contains("flac") || mime.contains("wav") || mime.contains("aiff") ||
+            mime.contains("alac") || uri.endsWith(".flac") || uri.endsWith(".wav") ||
+            uri.endsWith(".aiff") || uri.endsWith(".aif") || uri.endsWith(".alac")
+    }
+
+    private fun moodGenres(mood: String?): Set<String>? = when (mood?.lowercase(Locale.ROOT)) {
+        "gym", "party" -> setOf(
+            "Hip-Hop", "UK Rap", "Drill", "Trap", "Electronic", "House",
+            "Techno", "Drum & Bass", "Dubstep", "Rock", "Pop", "Metal"
+        )
+        "focus" -> setOf(
+            "Lo-Fi", "Ambient", "Classical", "Jazz", "Acoustic", "Electronic", "Soul"
+        )
+        "sleep" -> setOf("Ambient", "Lo-Fi", "Classical", "Acoustic", "Soul", "Jazz")
+        else -> null
+    }
+
+    private fun daysFromQuery(query: String, defaultDays: Int): Int {
+        val match = Regex("(\\d+)\\s*(day|days|week|weeks|month|months)").find(query)
+            ?: return defaultDays
+        val value = match.groupValues[1].toIntOrNull() ?: return defaultDays
+        return when {
+            match.groupValues[2].startsWith("week") -> value * 7
+            match.groupValues[2].startsWith("month") -> value * 30
+            else -> value
+        }.coerceAtLeast(1)
+    }
+
+    private suspend fun safeSearch(
+        serviceId: Int,
+        query: String,
+        limit: Int
+    ): List<StreamInfoItem> {
+        if (query.isBlank()) {
+            return emptyList()
+        }
+        return try {
+            withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                search.search(serviceId, query).items.take(limit)
+            } ?: emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Extractor command search failed (${error.javaClass.simpleName})")
+            emptyList()
+        }
+    }
+
+    private fun StreamInfoItem.toCommandSong(serviceId: Int) = CommandSong(
+        serviceId = serviceId,
+        url = url,
+        title = name.orEmpty().trim().ifBlank { "Untitled" },
+        artist = uploaderName.orEmpty().trim(),
+        durationMs = if (duration > 0) duration * 1000 else 0L,
+        thumbnailUrl = thumbnailUrl
+    )
+
+    private fun ensureShuffle() {
+        if (!MusicPlayerController.state.value.shuffle) {
+            MusicPlayerController.toggleShuffle(context)
+        }
+    }
+
+    // endregion
+
+    private companion object {
+        const val TAG = "MusicSearch"
+        const val SERVICE_YOUTUBE = 0
+        const val SERVICE_SOUNDCLOUD = 1
+        const val SERVICE_BANDCAMP = 4
+        const val AI_TIMEOUT_MS = 45_000L
+        const val SEARCH_TIMEOUT_MS = 20_000L
+        const val MAX_PLAYLIST_TRACKS = 100
+        const val MAX_MIX_TRACKS = 60
+        const val MAX_PLAY_QUEUE_TRACKS = 40
+        const val MAX_EXTERNAL_PLAY_TRACKS = 8
+        const val MAX_RADIO_TRACKS = 25
+        const val DEFAULT_ARTIST_TOP_COUNT = 20
+        const val LIBRARY_MATCH_THRESHOLD = 0.55
+        const val DISCOVERY_PLAY_THRESHOLD = 0.5
+        const val ARTIST_MATCH_THRESHOLD = 0.55
+    }
+}

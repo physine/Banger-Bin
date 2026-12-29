@@ -263,11 +263,59 @@ auto-merged; a unique match is **UNIQUE**. Version tags are parsed conservativel
 "Live Forever" is not treated as a Live version). Skip is session-temporary; Hide artist persists.
 
 The Discover snapshot and provider/DeepSeek caches are private JSON files under
-`files/discovery/` (so the Room schema remains v5). `DiscoveryRefreshWorker` runs daily on Wi-Fi
+`files/discovery/`. `DiscoveryRefreshWorker` runs daily on Wi-Fi
 and charging; the app also refreshes an empty/stale cache at startup, and the refresh icon
 refreshes on demand. Offline refreshes rebuild local mixes and keep the cached Fresh row; an empty
 cache shows a hint instead of crashing. No P2P, social feed, server backend, scrobbling UI, new
 bottom tab or separate Discovery page was added.
+
+## Commands
+
+Banger Bin has an in-app command console. A mic/command icon sits in the Home and Library top bars;
+long-pressing the mini-player opens the same bottom sheet. The sheet has a text field, an Android
+speech button, recent commands, example chips and a settings gear.
+
+- **Offline fast path** (`CommandLocalParser`): play/pause/resume/next/previous/stop, volume/mute,
+  sleep timer set/cancel, shuffle/repeat, `play …`, `search …`, `play next …`, `add … to queue`,
+  `bin this`, `download this`, like/unlike, common `create playlist …` phrasings, `make a …
+  mix, no slowed`, library filters, tag edits and `radio from this song`. It needs no network or
+  API key.
+- **DeepSeek planner**: commands the fast path cannot express go to the configured DeepSeek model.
+  Only the command text and minimal context (current title/artist, source names, canonical genres
+  and an empty plugin list) are sent. The model must return strict JSON with an allowlisted intent,
+  canonical genre/version vocabularies and confidence; invalid plans are rejected. The planner
+  respects the DeepSeek monthly token cap and records usage. Without a key or with the parser
+  disabled, the sheet shows that the command needs the AI parser.
+- **Confirmation**: create-playlist, mix, bin and lossless/batch download actions show a preview
+  with the resolved track count or target before running. The sheet displays progress (“Searching
+  Mallgrab…”, “Creating …”) and can be cancelled. A settings toggle controls confirmation for
+  destructive bin actions; large playlist/mix actions always preview.
+- **Resolution**: Room is searched with normalized/fuzzy title, artist and version tags; the
+  search then falls back to the selected extractor source. Requested version tags must match
+  exactly, excluded tags are never added, and untagged variants are not silently accepted.
+- **Playlists and mixes**: remote candidates become normal Track rows only on Confirm; membership
+  adds existing Track IDs (no duplicate AudioFiles). Playlist creation opens the playlist and shows
+  an Undo snackbar action; MIX combines local library tracks with the cached discovery feed and
+  honors duration, track count, mood/genre preference, excluded version tags and no-repeat.
+- **Downloads and binning**: `download this` reuses the normal WorkManager/path-template pipeline;
+  `download the flac` / lossless upgrade checks the library and searches Bandcamp for a matching
+  lossless source. `bin this and download the flac` confirms, removes the current track from the
+  library/playlists (local in-place files are not deleted), then starts the lossless search.
+- **Filters, tags and radio**: `show my flac tracks`, `missing genre`, `downloaded last week` and
+  `artists I haven't played in 3 months` open Your Library with a clearable command-filter chip.
+  `set genre of this track to …` and `mark version as Live` update metadata manually (undo
+  available). `radio from this song` seeds a queue from the current track, similar local tracks and
+  cached discovery ideas.
+- **Voice**: Android SpeechRecognizer with an `RECORD_AUDIO` permission request. Final transcripts
+  with confidence below 0.6 (or noisy partials) are left in the field with a short clarification
+  instead of running. Text always works; voice can be disabled in the sheet settings.
+- **History/settings**: `command_history` stores raw text, transcript source, plan JSON, executed
+  flag and timestamp. The sheet lists recent commands, can reinsert one for editing, and can clear
+  history. Settings cover voice input, DeepSeek command parser and confirm-destructive; all are
+  local preferences.
+
+The command engine executes only the allowlisted intents and existing player/repository actions;
+it cannot edit code, start an external server or upload audio.
 
 ## Storage and backup
 
@@ -300,6 +348,8 @@ trademarks are included, and Banger Bin is not affiliated with either service.
 | Foreground service / media playback | Background playback and the media notification |
 | Notifications (Android 13+) | Playback controls and download progress |
 | Post notifications | Download and import progress |
+| Microphone (only when voice is used) | Android SpeechRecognizer dictation for the command sheet; requests permission at the mic button |
+| Modify audio settings | Command volume/mute controls |
 | Storage access framework folder access | Scanning an existing local library in place and, only when chosen, writing downloads into a folder you pick |
 
 The app never asks for broad read access to shared storage; local scan and download-folder access

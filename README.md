@@ -58,9 +58,9 @@ English is the primary language of this repository. A Chinese companion document
   audio focus: another app's audio pauses it, and playback resumes after a transient interruption
   when focus returns.
 - A separate Room database for logical tracks, physical audio files, artists, genres, albums,
-  playlists, stats, duplicate candidates, provenance, play history, search history and the
-  DeepSeek result cache (v5, with explicit v1→v2, v2→v3, v3→v4 and v4→v5 migrations; no
-  destructive fallback).
+  playlists, stats, duplicate candidates, provenance, play history, search history, command
+  history and the DeepSeek result cache (v6, with explicit v1→v2, v2→v3, v3→v4, v4→v5 and
+  v5→v6 migrations; no destructive fallback).
 - In-place local library scanning: user-selected SAF folders are indexed recursively without
   copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
   updates and missing-file handling are included.
@@ -80,6 +80,13 @@ English is the primary language of this repository. A Chinese companion document
   Wi-Fi and charging, stale caches refresh when the app opens, and offline refreshes keep cached
   picks and local mixes. Last.fm suggestions are optional and use a key saved on the
   Metadata enrichment screen; no server, social features or audio upload are involved.
+- In-app **Command** engine: a mic button on Home and Library, a long-press on the mini-player, and
+  a bottom-sheet console with text, Android speech recognition, example chips and recent commands.
+  An offline fast path handles playback/volume/sleep/like/bin/download/search and common
+  playlist/mix phrasing; complex commands use the saved DeepSeek key to produce a strict,
+  allowlisted JSON plan. Destructive and large actions show a preview with track counts before
+  Confirm; playlists are deduplicated by Track ID and can be undone. Command history is stored in
+  Room; settings, including voice, AI parser and destructive-confirm toggles, live in the sheet.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,

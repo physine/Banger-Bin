@@ -1,7 +1,9 @@
 package org.schabi.newpipe.music.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +40,7 @@ import org.schabi.newpipe.music.playback.PlayerUiState
  * Spotify-style now-playing bar: full-width charcoal strip above the bottom navigation, a thin
  * progress line on top, artwork on the left, text in the middle and white transport controls.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MiniPlayer(
     state: PlayerUiState,
@@ -45,6 +48,7 @@ fun MiniPlayer(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onOpenCommand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = state.current ?: return
@@ -59,7 +63,10 @@ fun MiniPlayer(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onOpen() },
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = onOpenCommand
+            ),
         color = colors.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
         tonalElevation = 0.dp,

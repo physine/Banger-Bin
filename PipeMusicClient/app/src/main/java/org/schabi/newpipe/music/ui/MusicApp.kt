@@ -56,6 +56,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.commands.CommandLibraryFilter
 import org.schabi.newpipe.music.discovery.DiscoveryOwnership
 import org.schabi.newpipe.music.download.DownloadRuleKeys
 import org.schabi.newpipe.music.enrichment.DeepSeekKeyCheckResult
@@ -67,6 +68,7 @@ import org.schabi.newpipe.music.stream.PartGroups
 import org.schabi.newpipe.music.ui.components.AddSongsSheet
 import org.schabi.newpipe.music.ui.components.AddToPlaylistSheet
 import org.schabi.newpipe.music.ui.components.AuroraBackground
+import org.schabi.newpipe.music.ui.components.CommandSheet
 import org.schabi.newpipe.music.ui.components.DownloadsSheet
 import org.schabi.newpipe.music.ui.components.FullPlayer
 import org.schabi.newpipe.music.ui.components.GenreEditDialog
@@ -91,6 +93,9 @@ import org.schabi.newpipe.music.ui.screens.ProfileScreen
 import org.schabi.newpipe.music.ui.screens.SearchScreen
 import org.schabi.newpipe.music.ui.theme.ColorSchemeFactory
 import org.schabi.newpipe.music.ui.theme.ThemeSettingsScreen
+import org.schabi.newpipe.music.ui.viewmodel.CommandSnackbarAction
+import org.schabi.newpipe.music.ui.viewmodel.CommandUiEvent
+import org.schabi.newpipe.music.ui.viewmodel.CommandViewModel
 import org.schabi.newpipe.music.ui.viewmodel.DownloadFeedback
 import org.schabi.newpipe.music.ui.viewmodel.MusicViewModel
 import org.schabi.newpipe.music.ui.viewmodel.SearchSong
@@ -143,6 +148,7 @@ fun MusicApp(
 ) {
     val context = LocalContext.current
     val viewModel: MusicViewModel = viewModel()
+    val commandViewModel: CommandViewModel = viewModel()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -171,6 +177,16 @@ fun MusicApp(
         .collectAsStateWithLifecycle()
     val discoveryFeed by viewModel.discoveryFeed.collectAsStateWithLifecycle()
     val discoveryRefreshing by viewModel.discoveryRefreshing.collectAsStateWithLifecycle()
+    val commandState by commandViewModel.state.collectAsStateWithLifecycle()
+    val commandHistory by commandViewModel.history.collectAsStateWithLifecycle()
+    val commandVoiceEnabled by commandViewModel.voiceEnabled.collectAsStateWithLifecycle()
+    val commandAiEnabled by commandViewModel.aiEnabled.collectAsStateWithLifecycle()
+    val commandConfirmDestructive by commandViewModel.confirmDestructive
+        .collectAsStateWithLifecycle()
+    val commandUndoLabel = stringResource(R.string.pm_command_undo)
+    val commandOpenPlaylistLabel = stringResource(R.string.pm_command_open_playlist)
+    val commandOpenSearchLabel = stringResource(R.string.pm_command_open_search)
+    val commandOpenLibraryLabel = stringResource(R.string.pm_command_open_library)
     val pendingEnrichment by viewModel.pendingEnrichment.collectAsStateWithLifecycle()
     val partCounts by viewModel.partCounts.collectAsStateWithLifecycle()
     val showParts: (TrackEntity) -> Unit = { track ->
@@ -207,6 +223,8 @@ fun MusicApp(
     var showThemeSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
+    var showCommandSheet by remember { mutableStateOf(false) }
+    var commandLibraryFilter by remember { mutableStateOf<CommandLibraryFilter?>(null) }
     var showDownloadsSheet by remember { mutableStateOf(false) }
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
     var showMetadataSettings by rememberSaveable { mutableStateOf(false) }
@@ -428,6 +446,84 @@ fun MusicApp(
         loginLauncher.launch(Intent(context, service.loginActivity))
     }
 
+    fun openPlaylistFromCommand(playlistId: Long) {
+        showPlayer = false
+        showCommandSheet = false
+        tab = 3
+        detailPlaylistId = playlistId
+        artistDetailId = null
+        genreDetailId = null
+        favoritesOpen = false
+    }
+
+    fun openSearchFromCommand(query: String, serviceId: Int?) {
+        showPlayer = false
+        showCommandSheet = false
+        tab = 1
+        detailPlaylistId = null
+        artistDetailId = null
+        genreDetailId = null
+        favoritesOpen = false
+        if (serviceId != null) {
+            viewModel.selectService(serviceId)
+        }
+        viewModel.searchFor(query)
+    }
+
+    fun openLibraryFromCommand(filter: CommandLibraryFilter) {
+        showPlayer = false
+        showCommandSheet = false
+        tab = 2
+        detailPlaylistId = null
+        artistDetailId = null
+        genreDetailId = null
+        favoritesOpen = false
+        libraryFilter = LibraryFilter.ALL
+        commandLibraryFilter = filter
+    }
+
+    LaunchedEffect(commandViewModel) {
+        commandViewModel.events.collect { event ->
+            when (event) {
+                is CommandUiEvent.OpenPlaylist -> openPlaylistFromCommand(event.playlistId)
+                is CommandUiEvent.OpenSearch -> openSearchFromCommand(event.query, event.serviceId)
+                is CommandUiEvent.OpenLibrary -> openLibraryFromCommand(event.filter)
+                is CommandUiEvent.DismissSheet -> showCommandSheet = false
+                is CommandUiEvent.ShowSnackbar -> {
+                    val action = event.action
+                    val actionLabel = action?.let { value ->
+                        when (value) {
+                            CommandSnackbarAction.Undo -> commandUndoLabel
+                            is CommandSnackbarAction.OpenPlaylist -> commandOpenPlaylistLabel
+                            is CommandSnackbarAction.OpenSearch -> commandOpenSearchLabel
+                            is CommandSnackbarAction.OpenLibrary -> commandOpenLibraryLabel
+                        }
+                    }
+                    scope.launch {
+                        val result = snackbarHostState.showSnackbar(
+                            message = event.message,
+                            actionLabel = actionLabel,
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            when (val selected = action) {
+                                CommandSnackbarAction.Undo -> commandViewModel.undoLast()
+                                is CommandSnackbarAction.OpenPlaylist ->
+                                    openPlaylistFromCommand(selected.playlistId)
+                                is CommandSnackbarAction.OpenSearch ->
+                                    openSearchFromCommand(selected.query, selected.serviceId)
+                                is CommandSnackbarAction.OpenLibrary ->
+                                    openLibraryFromCommand(selected.filter)
+                                null -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val pendingUrl by openUrl.collectAsStateWithLifecycle()
     LaunchedEffect(pendingUrl) {
         val url = pendingUrl
@@ -460,6 +556,10 @@ fun MusicApp(
         // Error remains visible in the player until the user interacts again.
     }
 
+    BackHandler(enabled = showCommandSheet) {
+        showCommandSheet = false
+        commandViewModel.reset()
+    }
     BackHandler(enabled = showPlayer) { showPlayer = false }
     BackHandler(enabled = !showPlayer && artistDetailId != null) {
         artistDetailId = null
@@ -668,6 +768,7 @@ fun MusicApp(
                                 onPlayTrack = { track ->
                                     viewModel.playTracks(context, listOf(track))
                                 },
+                                onOpenCommand = { showCommandSheet = true },
                                 onRefreshDiscovery = viewModel::refreshDiscovery,
                                 onPlayDiscoveryEntry = { entry ->
                                     viewModel.playDiscoveryEntry(context, entry)
@@ -808,7 +909,10 @@ fun MusicApp(
                                 genres = genres,
                                 onOpenArtist = { id -> artistDetailId = id },
                                 onOpenGenre = { id -> genreDetailId = id },
-                                genresByTrack = genresByTrack
+                                genresByTrack = genresByTrack,
+                                onOpenCommand = { showCommandSheet = true },
+                                commandFilter = commandLibraryFilter,
+                                onClearCommandFilter = { commandLibraryFilter = null }
                             )
                         }
 
@@ -1002,7 +1106,8 @@ fun MusicApp(
                             onPrevious = {
                                 MusicPlayerController.previousTrack(context)
                             },
-                            onNext = { MusicPlayerController.next(context) }
+                            onNext = { MusicPlayerController.next(context) },
+                            onOpenCommand = { showCommandSheet = true }
                         )
                     }
                 }
@@ -1342,6 +1447,28 @@ fun MusicApp(
             onDismiss = { showSleepSheet = false },
             onSelect = { minutes ->
                 MusicPlayerController.setSleepTimer(context, minutes)
+            }
+        )
+    }
+
+    if (showCommandSheet) {
+        CommandSheet(
+            state = commandState,
+            history = commandHistory,
+            voiceEnabled = commandVoiceEnabled,
+            aiEnabled = commandAiEnabled,
+            hasDeepSeekKey = deepseekKeyPresent,
+            confirmDestructive = commandConfirmDestructive,
+            onVoiceEnabledChange = commandViewModel::setVoiceEnabled,
+            onAiEnabledChange = commandViewModel::setAiEnabled,
+            onConfirmDestructiveChange = commandViewModel::setConfirmDestructive,
+            onClearHistory = commandViewModel::clearHistory,
+            onSubmit = commandViewModel::submit,
+            onConfirm = commandViewModel::confirm,
+            onCancel = commandViewModel::cancel,
+            onDismiss = {
+                showCommandSheet = false
+                commandViewModel.reset()
             }
         )
     }

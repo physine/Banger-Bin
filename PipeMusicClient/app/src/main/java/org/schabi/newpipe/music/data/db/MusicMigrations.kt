@@ -35,6 +35,23 @@ object MusicMigrations {
         }
     }
 
+    /** Adds the command history table; no existing library rows are touched. */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `command_history` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`rawText` TEXT NOT NULL, `transcriptSource` TEXT NOT NULL, " +
+                    "`planJson` TEXT NOT NULL, `executed` INTEGER NOT NULL, " +
+                    "`timestamp` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_command_history_timestamp` " +
+                    "ON `command_history` (`timestamp`)"
+            )
+        }
+    }
+
     private fun addEnrichmentColumns(db: SupportSQLiteDatabase) {
         db.execSQL(
             "ALTER TABLE `music_tracks` ADD COLUMN `rawTitle` TEXT NOT NULL DEFAULT ''"

@@ -56,12 +56,13 @@ flowchart LR
 `MusicDatabase` is a standalone Room database (`pipemusic.db`, schema exported under
 `PipeMusicClient/app/schemas/`) that is intentionally separate from the legacy NewPipe database.
 This avoids migrations against upstream entities at the cost of a small amount of duplicated
-metadata. It is currently at version 5; `MIGRATION_1_2` adds the in-place scan fields and the
+metadata. It is currently at version 6; `MIGRATION_1_2` adds the in-place scan fields and the
 local-folder table, `MIGRATION_2_3` adds the remote-playlist link fields, `MIGRATION_3_4`
 separates physical `AudioFile` rows from logical tracks and backfills normalized artists, albums,
-play statistics, metadata provenance and duplicate candidates, and `MIGRATION_4_5` adds the
-DeepSeek enrichment columns, the pending-work index and the `metadata_enrichment_cache` table.
-No migration uses destructive fallback.
+play statistics, metadata provenance and duplicate candidates, `MIGRATION_4_5` adds the
+DeepSeek enrichment columns, the pending-work index and the `metadata_enrichment_cache` table,
+and `MIGRATION_5_6` adds `command_history` with its timestamp index. No migration uses
+destructive fallback.
 
 Entities:
 
@@ -69,6 +70,7 @@ Entities:
 | --- | --- |
 | `Track` (`music_tracks`) | Logical song metadata, favourite/play/download compatibility mirrors, normalized `albumId`, `canonicalAudioFileId`, `metadataConfidence`, DeepSeek enrichment fields (`rawTitle`, `cleanTitle`, `primaryArtistName`, `uploaderOrLabel`, `year`, `versionTagsJson`, `metadataSource`, `enrichedAt`, `needsReview`, `needsEnrichment`) and timestamps. The legacy `id` column is the logical trackId |
 | `MetadataEnrichmentCache` | Input-hash keyed DeepSeek result JSON with model name and creation time; prevents paying for the same input twice |
+| `CommandHistory` (`command_history`) | Raw command text, transcript source, validated plan JSON, executed flag and timestamp for recent commands |
 | `AudioFile` | Physical file on disk: URI/path, source, codec/bitrate/sample-rate/channels, lossless flag, SHA-256, acoustic fingerprint, duration, quality score, availability/quarantine flags |
 | `Artist`, `TrackArtist` | Normalized artists and ordered PRIMARY/FEATURED many-to-many links |
 | `Genre`, `TrackGenre` | Normalized genres with provenance and confidence |
@@ -123,8 +125,8 @@ owns the screen and the "Enrich now" trigger; the pending count is observed from
 
 ### Discovery
 
-The discovery package (`music/discovery`) keeps the feature self-contained and does not add a
-Room table (the database remains at v5). `DiscoveryProvider.fetchCandidates(seed)` is implemented
+The discovery package (`music/discovery`) keeps the snapshot in private JSON files instead of a
+Room table. `DiscoveryProvider.fetchCandidates(seed)` is implemented
 by `LocalDiscoveryProvider` (offline Room queries for Daily Mixes, Because You Played, Forgotten
 Gems and Radio Seed), `ExtractorDiscoveryProvider` (YouTube related/search, SoundCloud related/
 chart, Bandcamp search through `MusicSearchRepository`), `FreeMetadataDiscoveryProvider` (Deezer
@@ -150,6 +152,37 @@ Add to playlist reuses the existing sheet, Upgrade quality requests the existing
 download, and Open source launches the resolved page URL. Version-tag extraction lives in
 `DiscoveryMatching.kt` with unit tests for title/artist/duration matching, codec round-trips and
 hidden-artist filtering.
+
+### Command engine
+
+The command package (`music/commands`) is a deterministic hybrid parser. `CommandLocalParser`
+handles offline fast-path phrases (playback controls, volume/mute, sleep timer, shuffle/repeat,
+play/search/queue, bin/download, like, common playlist/mix requests, library filters, tags and
+radio). Unmatched commands go to `CommandAiPlanner`, which sends only the command text and
+minimal context (current title/artist, available source names, canonical genre whitelist and the
+empty installed-plugin list) to the configured DeepSeek model and accepts only allowlisted intents
+from the strict `CommandPlan` schema. Plans are validated, canonicalized and cached in the history
+row as JSON; only the existing DeepSeek key is used, and the planner respects the monthly token
+cap and reports its usage.
+
+`CommandViewModel` parses/prepares/executes on a cancelable coroutine, shows progress while
+searching/resolving, and holds a preview for destructive or large actions. `CommandEngine` maps
+plans to existing repositories and player controller calls: local matching checks version tags
+before Room matches, extractor searches resolve external ideas, playlist/mix preparation builds
+deduplicated `PreparedTrack` lists (remote candidates become Room tracks only on Confirm), and
+scripted bin/download operations use the normal download worker and path templates. Version-tag
+exclusion and exact requested-version matching prevent slowed/live/remix variants from being
+auto-added. Playlists reference existing Track IDs only; Undo deletes the created playlist.
+`MusicPlayerController.addToQueue` adds an `ACTION_ADD_QUEUE` service path for QUEUE commands.
+
+The bottom sheet (`ui/components/CommandSheet.kt`) is reachable from Home/Library mic buttons and
+the mini-player long-press. It owns speech UI and requests `RECORD_AUDIO`; `CommandVoiceRecognizer`
+wraps Android SpeechRecognizer, forwards confidence, and leaves low-confidence/partial transcripts
+in the text field with one short clarification instead of executing. Command settings (voice,
+DeepSeek parser, destructive-confirm, clear history) live in the sheet; history is persisted in
+`command_history` (schema v6, `MIGRATION_5_6`). FILTER_LIBRARY results are applied as a transient
+Library filter via `CommandLibraryFilterMatcher` (lossless, missing genre, downloaded window,
+artists not played, liked or text).
 
 ## Playback
 
