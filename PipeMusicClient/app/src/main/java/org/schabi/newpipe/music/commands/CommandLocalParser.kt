@@ -527,6 +527,22 @@ class CommandLocalParser {
         }
         val source = extractSource(target)
         target = removeSourcePhrase(target)
+        val albumMatch = Regex("(?i)^(?:the\\s+)?album\\s+(.+)$").find(target)
+        if (albumMatch != null) {
+            val album = cleanTarget(albumMatch.groupValues[1])
+            if (album.isNotBlank()) {
+                return plan(
+                    CommandIntent.PLAY,
+                    CommandParams(
+                        album = album,
+                        query = album,
+                        source = source,
+                        rawCommand = raw
+                    ),
+                    raw
+                )
+            }
+        }
         val cleaned = removeExclusionsAndVersion(target)
         if (cleaned.query.isBlank() && cleaned.tags.isEmpty()) {
             return null

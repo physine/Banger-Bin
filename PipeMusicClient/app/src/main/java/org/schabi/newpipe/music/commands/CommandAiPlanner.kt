@@ -98,7 +98,8 @@ class CommandAiPlanner(
             appendLine("- TAG: set genre and/or versionTags. RADIO: use query 'current' or " +
                 "artist/title. SLEEP_TIMER: durationMinutes > 0 sets it, 0 cancels it.")
             appendLine("- PLAY/QUEUE/SEARCH: set query/artist/title, versionTags, source, shuffle " +
-                "and queueNext when the wording asks for them.")
+                "and queueNext when the wording asks for them. For an album, use query " +
+                "\"album <name>\".")
         }
         val user = JSONObject()
             .put("command", raw)

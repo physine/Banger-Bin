@@ -80,6 +80,15 @@ class CommandLocalParserTest {
     }
 
     @Test
+    fun `play an album with an explicit source`() {
+        val result = plan("play the album Views on local")
+        assertEquals(CommandIntent.PLAY, result.intent)
+        assertEquals("Views", result.params.album)
+        assertEquals("Views", result.params.query)
+        assertEquals("LOCAL", result.params.source)
+    }
+
+    @Test
     fun `play a genre target`() {
         val result = plan("play UK rap")
         assertEquals(CommandIntent.PLAY, result.intent)

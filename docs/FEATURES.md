@@ -276,7 +276,8 @@ long-pressing the mini-player opens the same bottom sheet. The sheet has a text 
 speech button, recent commands, example chips and a settings gear.
 
 - **Offline fast path** (`CommandLocalParser`): play/pause/resume/next/previous/stop, volume/mute,
-  sleep timer set/cancel, shuffle/repeat, `play …`, `search …`, `play next …`, `add … to queue`,
+  sleep timer set/cancel, shuffle/repeat, `play …`, `play album …`, `search …`, `play next …`,
+  `add … to queue`,
   `bin this`, `download this`, like/unlike, common `create playlist …` phrasings, `make a …
   mix, no slowed`, library filters, tag edits and `radio from this song`. It needs no network or
   API key.

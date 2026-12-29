@@ -1022,6 +1022,28 @@ class CommandEngine(
         val params = plan.params
         val requested = DiscoveryVersionTags.normalize(params.versionTags)
         val excluded = expandTags(params.excludeVersionTags)
+        val albumName = params.album?.takeIf { it.isNotBlank() } ?: albumNameFromQuery(params.query)
+        if (albumName != null) {
+            val albumTracks = albumLibraryTracks(albumName, requested, excluded)
+            if (albumTracks.isNotEmpty()) {
+                return albumTracks.take(MAX_PLAY_QUEUE_TRACKS)
+                    .map { it.toPlaybackCandidate() }
+            }
+            if (serviceIdForSource(params.source) == null) {
+                return emptyList()
+            }
+            onProgress("Searching for album $albumName…")
+            val albumPlan = plan.copy(
+                params = params.copy(
+                    album = null,
+                    query = albumName,
+                    title = null,
+                    artist = null
+                )
+            )
+            val songs = searchPlayCandidates(albumPlan, onProgress)
+            return songs.take(MAX_EXTERNAL_PLAY_TRACKS).map { it.toPlaybackCandidate() }
+        }
         if (!params.genre.isNullOrBlank() && !isCurrentOnly(params) &&
             params.query?.takeIf { it.isNotBlank() }?.let {
                 it.equals(params.genre, ignoreCase = true) ||
@@ -1536,6 +1558,14 @@ class CommandEngine(
             params.playlistName.isNullOrBlank()
     }
 
+    private fun albumNameFromQuery(query: String?): String? {
+        val trimmed = query?.trim().orEmpty()
+        if (!trimmed.startsWith("album ", ignoreCase = true)) {
+            return null
+        }
+        return trimmed.substringAfter(' ').trim().takeIf { it.isNotEmpty() }
+    }
+
     private fun searchQueryFor(plan: CommandPlan): String {
         val params = plan.params
         val base = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
@@ -1676,6 +1706,31 @@ class CommandEngine(
         )
         .map { it.first }
         .toList()
+
+    private suspend fun albumLibraryTracks(
+        album: String,
+        requested: Set<String>,
+        excluded: Set<String>
+    ): List<TrackEntity> {
+        val target = MetadataNormalizer.normalizeName(album)
+        if (target.isEmpty()) {
+            return emptyList()
+        }
+        return trackDao.getAll().asSequence()
+            .filter { trackAllowed(it, requested, excluded) }
+            .filter { track ->
+                val name = MetadataNormalizer.normalizeName(track.album)
+                name.isNotEmpty() &&
+                    (name == target || name.contains(target) || target.contains(name))
+            }
+            .sortedWith(
+                compareByDescending<TrackEntity> { it.playCount }
+                    .thenByDescending { it.lastPlayedAt }
+                    .thenBy { it.album.lowercase(Locale.ROOT) }
+                    .thenBy { it.title.lowercase(Locale.ROOT) }
+            )
+            .toList()
+    }
 
     private suspend fun genreLibraryTracks(
         genre: String,
