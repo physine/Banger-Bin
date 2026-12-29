@@ -73,7 +73,11 @@ filtered songs. If none of those songs have genre labels, the row reads **No gen
 ### Can DeepSeek clean up messy titles, artists and genres?
 
 Yes, optionally. Open Profile → **Metadata enrichment**, save a DeepSeek API key, choose the model
-(default `deepseek-chat`) and a monthly token cap, then enable it. The app sends batches of text
+from the dropdown and set a monthly token cap, then enable it. Saving the key runs a free
+`GET /models` check: the screen reports **API key accepted** and loads the models available to the
+account; a bad key is reported as rejected and removed, while a network problem leaves it saved as
+unverified. The current model choice is kept and fallback model ids remain selectable. The app
+sends batches of text
 metadata only — titles, uploaders, durations, sources and optional embedded tags. It never sends
 audio, file paths, cookies or stream URLs. Cleaned titles, primary/featured artists, whitelist
 genres, version tags and optional album/year are written back; the original title is kept as

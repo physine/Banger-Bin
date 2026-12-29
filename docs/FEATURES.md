@@ -176,10 +176,16 @@ stored encrypted on the device and only sent to GitHub; “Disconnect” removes
 
 Profile → **Metadata enrichment** connects an optional DeepSeek API key for text-only metadata
 cleanup. The screen stores the key encrypted with the device keystore (it is never shown again or
-logged), lets you choose the model (default `deepseek-chat`) and set a monthly token cap, and shows
-the tokens used this month plus the number of songs waiting. The toggle and **Enrich now** button
-schedule a WorkManager job only when a key is saved; background runs prefer Wi-Fi and charging,
-while Enrich now only needs Wi-Fi. Disabling keeps pending songs queued for later.
+logged), shows a live **Checking API key… / API key accepted / DeepSeek rejected this API key**
+status, and sets a monthly token cap. Saving the key issues a free `GET /models` check (no model
+tokens are spent) that both verifies the key and loads the models available to the account. The
+model is chosen from a dropdown rather than typed; verified account models are listed first, the
+current choice is always kept, and fallback choices (`deepseek-chat`, `deepseek-flash`,
+`deepseek-v4-pro`) remain available. A transient network/server problem leaves the key saved and
+shows an unverified notice with a retry. The screen also shows tokens used this month and songs
+waiting. The toggle and **Enrich now** button schedule a WorkManager job only when a key is saved;
+background runs prefer Wi-Fi and charging, while Enrich now only needs Wi-Fi. Disabling keeps
+pending songs queued for later.
 
 A run sends batches of up to 30 text records (track id, title, uploader, duration, source, optional
 embedded tags) to the DeepSeek chat-completions API with temperature 0.1 and JSON output. Audio,

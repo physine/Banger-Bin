@@ -3,14 +3,10 @@ package org.schabi.newpipe.music.enrichment
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -50,7 +46,7 @@ class DeepSeekClient(
                 .post(requestBody)
                 .build()
             val response = try {
-                execute(request)
+                executeDeepSeekRequest(http, request)
             } catch (e: IOException) {
                 if (attempt >= maxRetries) {
                     throw DeepSeekRetryableException("DeepSeek network error", e)
@@ -110,27 +106,6 @@ class DeepSeekClient(
             .put("messages", messages)
             .toString()
         return payload.toRequestBody(JSON_MEDIA_TYPE)
-    }
-
-    /** Enqueues the call so coroutine cancellation can cancel the in-flight HTTP request. */
-    private suspend fun execute(request: Request): Response = suspendCancellableCoroutine { continuation ->
-        val call = http.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (continuation.isActive) {
-                    continuation.resumeWith(Result.failure(e))
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                if (continuation.isActive) {
-                    continuation.resumeWith(Result.success(response))
-                } else {
-                    response.close()
-                }
-            }
-        })
     }
 
     companion object {

@@ -114,8 +114,12 @@ monthly token cap, leaving pending flags intact on offline/disabled/cap-stop run
 
 The API key is encrypted with an Android Keystore AES-GCM key in `DeepSeekKeyStore` (the same
 local-ciphertext model as the GitHub sync store), while model, cap, monthly usage and last error
-live in `MusicPreferences`. Settings and the "Enrich now" trigger are in
-`ui/screens/MetadataEnrichmentScreen.kt`; the pending count is observed from Room.
+live in `MusicPreferences`. `DeepSeekKeyValidator` performs a free `GET https://api.deepseek.com/models`
+with the saved bearer key: 200 yields the model list, 401/403 marks the key invalid, and
+network/server failures stay unverified. `DeepSeekModelCatalog` parses that list, keeps the current
+model and merges fallback ids; the settings screen uses it for the read-only model dropdown and
+shows checking/accepted/rejected/unverified feedback. `ui/screens/MetadataEnrichmentScreen.kt`
+owns the screen and the "Enrich now" trigger; the pending count is observed from Room.
 
 ## Playback
 

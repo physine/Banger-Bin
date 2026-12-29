@@ -555,14 +555,19 @@
     <string name="pm_deepseek_api_key">DeepSeek API key</string>
     <string name="pm_deepseek_key_saved">API key saved</string>
     <string name="pm_deepseek_key_missing">No API key saved</string>
-    <string name="pm_deepseek_key_saved_message">Key saved securely</string>
+    <string name="pm_deepseek_key_checking">Checking API key…</string>
+    <string name="pm_deepseek_key_accepted">API key accepted</string>
+    <string name="pm_deepseek_key_rejected">DeepSeek rejected this API key</string>
+    <string name="pm_deepseek_key_unverified_network">Key saved, but couldn’t reach DeepSeek. Check your connection.</string>
+    <string name="pm_deepseek_key_unverified_server">Key saved, but DeepSeek is temporarily unavailable.</string>
+    <string name="pm_deepseek_key_unverified_unknown">Key saved, but it couldn’t be verified.</string>
     <string name="pm_deepseek_key_error">Could not save the key</string>
     <string name="pm_deepseek_key_needed">Enter an API key first.</string>
     <string name="pm_deepseek_key_encrypted">The key is encrypted with the device keystore.</string>
     <string name="pm_deepseek_save_key">Save key</string>
     <string name="pm_deepseek_clear_key">Remove key</string>
     <string name="pm_deepseek_model">Model</string>
-    <string name="pm_deepseek_model_hint">Default: deepseek-chat</string>
+    <string name="pm_deepseek_model_hint">Choose a model. Verified account models load automatically.</string>
     <string name="pm_deepseek_monthly_cap">Monthly token cap</string>
     <string name="pm_deepseek_cap_hint">Enter a positive number of tokens</string>
     <string name="pm_deepseek_cap_invalid">Enter a positive whole number</string>
@@ -571,8 +576,6 @@
     <string name="pm_deepseek_enrich_now">Enrich now</string>
     <string name="pm_deepseek_error">Last error: %1$s</string>
     <string name="pm_deepseek_pending_zero">No songs are waiting.</string>
-    <string name="pm_deepseek_section">DeepSeek</string>
-    <string name="pm_deepseek_section_api">API access</string>
     <string name="pm_deepseek_section_limits">Model and limits</string>
     <string name="pm_deepseek_ready_hint">Add a key and enable enrichment to start.</string>
 </resources>

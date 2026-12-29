@@ -57,6 +57,8 @@ import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.download.DownloadRuleKeys
+import org.schabi.newpipe.music.enrichment.DeepSeekKeyCheckResult
+import org.schabi.newpipe.music.enrichment.DeepSeekKeyValidator
 import org.schabi.newpipe.music.enrichment.DeepSeekTagWorker
 import org.schabi.newpipe.music.playback.MusicPlayerController
 import org.schabi.newpipe.music.playback.PlaybackQueue
@@ -962,11 +964,21 @@ fun MusicApp(
                     if (saved) {
                         deepseekKeyPresent = true
                         MusicGraph.preferences.setDeepseekLastError(null)
-                        if (deepseekEnabled) {
-                            DeepSeekTagWorker.scheduleIfEnabled(context.applicationContext)
-                        }
                     }
                     saved
+                },
+                onCheckKey = {
+                    val key = MusicGraph.deepseekKeys.read()
+                    if (key.isNullOrBlank()) {
+                        DeepSeekKeyCheckResult.Invalid
+                    } else {
+                        DeepSeekKeyValidator.verify(key)
+                    }
+                },
+                onKeyVerified = {
+                    if (deepseekEnabled) {
+                        DeepSeekTagWorker.scheduleIfEnabled(context.applicationContext)
+                    }
                 },
                 onClearKey = {
                     MusicGraph.deepseekKeys.clear()
