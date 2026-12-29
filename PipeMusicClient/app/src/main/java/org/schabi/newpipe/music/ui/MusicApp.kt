@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.R
@@ -63,6 +65,7 @@ import org.schabi.newpipe.music.ui.components.AddToPlaylistSheet
 import org.schabi.newpipe.music.ui.components.AuroraBackground
 import org.schabi.newpipe.music.ui.components.DownloadsSheet
 import org.schabi.newpipe.music.ui.components.FullPlayer
+import org.schabi.newpipe.music.ui.components.GenreEditDialog
 import org.schabi.newpipe.music.ui.components.MiniPlayer
 import org.schabi.newpipe.music.ui.components.MusicBottomBar
 import org.schabi.newpipe.music.ui.components.SongListSheet
@@ -70,9 +73,12 @@ import org.schabi.newpipe.music.ui.components.QueueSheet
 import org.schabi.newpipe.music.ui.components.SleepTimerSheet
 import org.schabi.newpipe.music.ui.components.UpdateDialog
 import org.schabi.newpipe.music.ui.components.TrackActionsSheet
+import org.schabi.newpipe.music.ui.screens.ArtistDetailScreen
 import org.schabi.newpipe.music.ui.screens.DownloadSettingsScreen
 import org.schabi.newpipe.music.ui.screens.FavoritesScreen
+import org.schabi.newpipe.music.ui.screens.GenreDetailScreen
 import org.schabi.newpipe.music.ui.screens.HomeScreen
+import org.schabi.newpipe.music.ui.screens.LibraryFilter
 import org.schabi.newpipe.music.ui.screens.LibraryScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistDetailScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistsScreen
@@ -168,12 +174,17 @@ fun MusicApp(
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val localFolders by viewModel.localFolders.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val genres by viewModel.genres.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val searchState by viewModel.search.collectAsStateWithLifecycle()
     val songListState by viewModel.songList.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var artistDetailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var genreDetailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var libraryFilter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
     var favoritesOpen by rememberSaveable { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
@@ -190,6 +201,7 @@ fun MusicApp(
     var addSongsPlaylistId by remember { mutableStateOf<Long?>(null) }
     var actionTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var actionPlaylistId by remember { mutableStateOf<Long?>(null) }
+    var genreEditTrack by remember { mutableStateOf<TrackEntity?>(null) }
 
     val activeDownloads = tracks.count {
         it.downloadState == DOWNLOADING || it.downloadState == DOWNLOAD_QUEUED
@@ -215,6 +227,16 @@ fun MusicApp(
         detailId?.let { viewModel.playlistTracks(it) } ?: flowOf(emptyList<TrackEntity>())
     }
     val detailTracks by detailTracksFlow.collectAsStateWithLifecycle(emptyList())
+
+    val artistFlow = remember(artistDetailId) {
+        artistDetailId?.let { viewModel.artistDetail(it) } ?: flowOf(null)
+    }
+    val artistDetail by artistFlow.collectAsStateWithLifecycle(null)
+    val genreFlow = remember(genreDetailId) {
+        genreDetailId?.let { viewModel.genreDetail(it) } ?: flowOf(null)
+    }
+    val genreDetail by genreFlow.collectAsStateWithLifecycle(null)
+    val detailOpen = detailId != null || artistDetailId != null || genreDetailId != null
 
     fun showDownloadFeedback(feedback: DownloadFeedback) {
         scope.launch {
@@ -388,6 +410,8 @@ fun MusicApp(
         if (!url.isNullOrBlank()) {
             tab = 1
             detailPlaylistId = null
+            artistDetailId = null
+            genreDetailId = null
             favoritesOpen = false
             viewModel.openLink(context, url)
             onConsumedUrl()
@@ -400,6 +424,8 @@ fun MusicApp(
         if (!query.isNullOrBlank()) {
             tab = 1
             detailPlaylistId = null
+            artistDetailId = null
+            genreDetailId = null
             favoritesOpen = false
             viewModel.searchFor(query)
             onConsumedQuery()
@@ -411,14 +437,27 @@ fun MusicApp(
     }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
-    BackHandler(enabled = !showPlayer && detailPlaylistId != null) {
+    BackHandler(enabled = !showPlayer && artistDetailId != null) {
+        artistDetailId = null
+    }
+    BackHandler(enabled = !showPlayer && artistDetailId == null && genreDetailId != null) {
+        genreDetailId = null
+    }
+    BackHandler(
+        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+            detailPlaylistId != null
+    ) {
         detailPlaylistId = null
     }
-    BackHandler(enabled = !showPlayer && detailPlaylistId == null && favoritesOpen) {
+    BackHandler(
+        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+            detailPlaylistId == null && favoritesOpen
+    ) {
         favoritesOpen = false
     }
     BackHandler(
-        enabled = !showPlayer && detailPlaylistId == null && !favoritesOpen && tab != 0
+        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+            detailPlaylistId == null && !favoritesOpen && tab != 0
     ) {
         tab = 0
     }
@@ -444,6 +483,44 @@ fun MusicApp(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     when {
+                        artistDetailId != null -> {
+                            ArtistDetailScreen(
+                                detail = artistDetail,
+                                player = player,
+                                onBack = { artistDetailId = null },
+                                onPlayAll = { shown -> viewModel.playTracks(context, shown) },
+                                onShuffle = { shown -> viewModel.shuffleTracks(context, shown) },
+                                onPlayTrack = { shown, index ->
+                                    viewModel.playTracks(context, shown, index)
+                                },
+                                onTrackMore = { track ->
+                                    actionTrack = track
+                                    actionPlaylistId = null
+                                }
+                            )
+                        }
+
+                        genreDetailId != null -> {
+                            GenreDetailScreen(
+                                detail = genreDetail,
+                                player = player,
+                                onBack = { genreDetailId = null },
+                                onOpenArtist = { artistId ->
+                                    genreDetailId = null
+                                    artistDetailId = artistId
+                                },
+                                onPlayAll = { shown -> viewModel.playTracks(context, shown) },
+                                onShuffle = { shown -> viewModel.shuffleTracks(context, shown) },
+                                onPlayTrack = { shown, index ->
+                                    viewModel.playTracks(context, shown, index)
+                                },
+                                onTrackMore = { track ->
+                                    actionTrack = track
+                                    actionPlaylistId = null
+                                }
+                            )
+                        }
+
                         detailId != null -> {
                             PlaylistDetailScreen(
                                 playlist = playlist,
@@ -550,7 +627,10 @@ fun MusicApp(
                                     tab = 1
                                 },
                                 onOpenFavorites = { favoritesOpen = true },
-                                onOpenLibrary = { tab = 2 },
+                                onOpenLibrary = {
+                                    libraryFilter = LibraryFilter.LOCAL
+                                    tab = 2
+                                },
                                 onOpenPlaylist = { id -> detailPlaylistId = id },
                                 onPlayTrack = { track ->
                                     viewModel.playTracks(context, listOf(track))
@@ -640,7 +720,13 @@ fun MusicApp(
                                 folders = localFolders,
                                 onRescanFolder = { treeUri ->
                                     viewModel.scanFolder(context, treeUri)
-                                }
+                                },
+                                filter = libraryFilter,
+                                onFilterChange = { libraryFilter = it },
+                                artists = artists,
+                                genres = genres,
+                                onOpenArtist = { id -> artistDetailId = id },
+                                onOpenGenre = { id -> genreDetailId = id }
                             )
                         }
 
@@ -757,7 +843,7 @@ fun MusicApp(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        if (detailId != null || favoritesOpen) {
+                                        if (detailOpen || favoritesOpen) {
                                             Modifier.navigationBarsPadding()
                                         } else {
                                             Modifier
@@ -775,12 +861,14 @@ fun MusicApp(
                                 )
                             }
                         }
-                        if (detailId == null && !favoritesOpen) {
+                        if (!detailOpen && !favoritesOpen) {
                             MusicBottomBar(
                                 selected = tab,
                                 onSelect = { selected ->
                                     tab = selected
                                     detailPlaylistId = null
+                                    artistDetailId = null
+                                    genreDetailId = null
                                     favoritesOpen = false
                                 }
                             )
@@ -899,8 +987,8 @@ fun MusicApp(
                 .padding(
                     bottom = when {
                         showPlayer -> 20.dp
-                        detailId != null && player.hasTrack -> 78.dp
-                        detailId != null -> 16.dp
+                        (detailOpen || favoritesOpen) && player.hasTrack -> 78.dp
+                        detailOpen || favoritesOpen -> 16.dp
                         player.hasTrack -> 140.dp
                         else -> 78.dp
                     }
@@ -957,6 +1045,26 @@ fun MusicApp(
         )
     }
 
+    genreEditTrack?.let { track ->
+        val initialGenres by produceState<List<String>?>(initialValue = null, track.id) {
+            value = runCatching { viewModel.trackGenreNames(track.id).first() }
+                .getOrElse { emptyList() }
+        }
+        val loadedGenres = initialGenres
+        if (loadedGenres != null) {
+            GenreEditDialog(
+                trackId = track.id,
+                trackTitle = track.title,
+                initialGenres = loadedGenres,
+                onDismiss = { genreEditTrack = null },
+                onSave = { names ->
+                    viewModel.setTrackGenres(track.id, names)
+                    genreEditTrack = null
+                }
+            )
+        }
+    }
+
     actionTrack?.let { track ->
         TrackActionsSheet(
             track = track,
@@ -965,6 +1073,7 @@ fun MusicApp(
             onPlay = { viewModel.playTracks(context, listOf(track)) },
             onAddToPlaylist = { addToPlaylistIds = listOf(track.id) },
             onToggleFavorite = { viewModel.toggleFavorite(track) },
+            onEditGenres = { genreEditTrack = track },
             onDownload = {
                 requestDownload(PendingDownload.SingleTrack(track))
             },

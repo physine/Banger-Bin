@@ -43,8 +43,10 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.music.MusicGraph
 import org.schabi.newpipe.music.data.QueueSnapshot
 import org.schabi.newpipe.music.data.ThemePresets
+import org.schabi.newpipe.music.data.db.GenreSource
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.GenreTagMatcher
 import org.schabi.newpipe.music.quality.AudioQuality
 import org.schabi.newpipe.music.stream.AudioStreamResolver
 import org.schabi.newpipe.music.ui.MusicMainActivity
@@ -423,6 +425,19 @@ class MusicPlayerService : Service(), Player.Listener {
                 updateMetadata(track)
                 publish()
                 recordPlayed(track)
+                val genreHints = GenreTagMatcher.fromTags(resolved.streamInfo.tags)
+                if (genreHints.isNotEmpty()) {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            MusicGraph.tracks.attachAutoGenres(
+                                track.id,
+                                genreHints,
+                                GenreSource.EXTRACTOR,
+                                0.6f
+                            )
+                        }
+                    }
+                }
             }.onFailure { throwable ->
                 audioQuality = null
                 errorMessage = friendlyError(throwable)

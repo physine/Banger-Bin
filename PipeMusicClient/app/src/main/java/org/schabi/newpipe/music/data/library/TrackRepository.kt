@@ -88,15 +88,26 @@ class TrackRepository(private val db: MusicDatabase) {
         )
         val confidence = confidenceFor(source)
         val artistId = ensureArtist(track.artist)
+        val artistLinks = trackArtistDao.forTrack(track.id)
+        artistLinks
+            .filter { it.role == ArtistRole.PRIMARY && it.artistId != artistId }
+            .forEach { stale -> trackArtistDao.delete(track.id, stale.artistId) }
         if (artistId != null) {
-            trackArtistDao.insert(
-                TrackArtistEntity(
-                    trackId = track.id,
-                    artistId = artistId,
-                    role = ArtistRole.PRIMARY,
-                    position = 0
+            val existingLink = artistLinks.firstOrNull { it.artistId == artistId }
+            if (existingLink == null) {
+                trackArtistDao.insert(
+                    TrackArtistEntity(
+                        trackId = track.id,
+                        artistId = artistId,
+                        role = ArtistRole.PRIMARY,
+                        position = 0
+                    )
                 )
-            )
+            } else if (existingLink.role != ArtistRole.PRIMARY || existingLink.position != 0) {
+                trackArtistDao.update(
+                    existingLink.copy(role = ArtistRole.PRIMARY, position = 0)
+                )
+            }
         }
         val albumId = if (track.album.isNotBlank()) {
             ensureAlbum(track.album, artistId, track.artworkUri)
@@ -230,6 +241,59 @@ class TrackRepository(private val db: MusicDatabase) {
             return true
         }
         return false
+    }
+
+    /**
+     * Replaces the embedded genre tags of a local file. Manual genres always win: when the user
+     * has tagged the song, a later rescan must not add or remove genres behind their back.
+     */
+    suspend fun replaceEmbeddedGenres(trackId: Long, names: List<String>) {
+        db.withTransaction {
+            val existing = trackGenreDao.forTrack(trackId)
+            if (existing.any { it.source == GenreSource.MANUAL }) {
+                return@withTransaction
+            }
+            trackGenreDao.deleteForTrack(trackId)
+            GenreNames.clean(names).forEach { name ->
+                val genreId = ensureGenre(name) ?: return@forEach
+                trackGenreDao.insert(
+                    TrackGenreEntity(trackId, genreId, GenreSource.EMBEDDED, 0.8f)
+                )
+            }
+        }
+    }
+
+    /**
+     * Adds best-effort genre hints found in online service tags. Manual genres stay authoritative,
+     * and an existing stronger source for the same genre is never downgraded.
+     */
+    suspend fun attachAutoGenres(
+        trackId: Long,
+        names: List<String>,
+        source: GenreSource = GenreSource.EXTRACTOR,
+        confidence: Float = 0.6f
+    ) {
+        db.withTransaction {
+            if (trackGenreDao.forTrack(trackId).any { it.source == GenreSource.MANUAL }) {
+                return@withTransaction
+            }
+            GenreNames.clean(names).forEach { name ->
+                attachGenre(trackId, name, source, confidence)
+            }
+        }
+    }
+
+    /** Replaces every genre on the track with the user's manual selection. */
+    suspend fun setManualGenres(trackId: Long, names: List<String>) {
+        db.withTransaction {
+            trackGenreDao.deleteForTrack(trackId)
+            GenreNames.clean(names).forEach { name ->
+                val genreId = ensureGenre(name) ?: return@forEach
+                trackGenreDao.insert(
+                    TrackGenreEntity(trackId, genreId, GenreSource.MANUAL, 1f)
+                )
+            }
+        }
     }
 
     /**

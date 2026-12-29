@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import java.io.File
 
@@ -14,7 +15,9 @@ data class AudioMetadata(
     val durationMs: Long,
     val artwork: ByteArray?,
     /** Bitrate from the file's metadata in bits per second, 0 when unavailable. */
-    val bitrateBps: Int = 0
+    val bitrateBps: Int = 0,
+    /** Raw genre tag (possibly a list separated by commas or semicolons), or null. */
+    val genre: String? = null
 )
 
 object AudioMetadataReader {
@@ -77,6 +80,11 @@ object AudioMetadataReader {
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                 ?.toIntOrNull()
                 ?: 0
+            val genre = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                retriever.text(MediaMetadataRetriever.METADATA_KEY_GENRE)
+            } else {
+                null
+            }
             val picture = runCatching { retriever.embeddedPicture }.getOrNull()
             AudioMetadata(
                 title = title,
@@ -84,7 +92,8 @@ object AudioMetadataReader {
                 album = album,
                 durationMs = duration,
                 artwork = picture?.takeIf { it.isNotEmpty() },
-                bitrateBps = bitrate.coerceAtLeast(0)
+                bitrateBps = bitrate.coerceAtLeast(0),
+                genre = genre
             )
         } catch (error: Exception) {
             Log.w(TAG, "Could not read metadata from $label (${error.javaClass.simpleName})")

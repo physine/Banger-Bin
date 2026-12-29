@@ -40,6 +40,10 @@ import org.schabi.newpipe.music.data.db.PlaylistEntity
 import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.SearchHistoryEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.ArtistDetail
+import org.schabi.newpipe.music.data.library.ArtistSummary
+import org.schabi.newpipe.music.data.library.GenreDetail
+import org.schabi.newpipe.music.data.library.GenreSummary
 import org.schabi.newpipe.music.linked.PlaylistLinks
 import org.schabi.newpipe.music.local.ImportStatus
 import org.schabi.newpipe.music.local.LocalImportWorker
@@ -152,6 +156,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val localFolders = repository.localFolders
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val artists: StateFlow<List<ArtistSummary>> = MusicGraph.library.observeArtists()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val genres: StateFlow<List<GenreSummary>> = MusicGraph.library.observeGenres()
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val stats = repository.stats.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),
@@ -163,6 +171,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val accountState = MusicGraph.accounts.state
 
     val services: List<MusicService> = MusicGraph.search.services
+
+    fun artistDetail(artistId: Long): Flow<ArtistDetail?> =
+        MusicGraph.library.observeArtistDetail(artistId)
+
+    fun genreDetail(genreId: Long): Flow<GenreDetail?> =
+        MusicGraph.library.observeGenreDetail(genreId)
+
+    fun trackGenreNames(trackId: Long): Flow<List<String>> =
+        MusicGraph.library.observeTrackGenreNames(trackId)
+
+    fun setTrackGenres(trackId: Long, names: List<String>) {
+        scope.launch {
+            runCatching { repository.setManualGenres(trackId, names) }
+        }
+    }
 
     init {
         // A killed process or a stopped worker can leave Track rows saying "Downloading 0%".

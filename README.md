@@ -63,6 +63,9 @@ English is the primary language of this repository. A Chinese companion document
 - In-place local library scanning: user-selected SAF folders are indexed recursively without
   copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
   updates and missing-file handling are included.
+- Browse and play music by artist or genre: Your Library lists artists and genres, with detail
+  pages showing tracks, albums, top artists and Play all / Shuffle. Genres are read from local and
+  service tags and can be edited from any song's ⋮ menu.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,

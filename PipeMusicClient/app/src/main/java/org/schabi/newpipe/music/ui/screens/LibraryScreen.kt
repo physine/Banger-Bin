@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
@@ -70,6 +71,8 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.ArtistSummary
+import org.schabi.newpipe.music.data.library.GenreSummary
 import org.schabi.newpipe.music.local.FolderTreeEntry
 import org.schabi.newpipe.music.local.ImportState
 import org.schabi.newpipe.music.local.LocalFolderNode
@@ -87,6 +90,8 @@ import org.schabi.newpipe.music.ui.formatTotalDuration
 
 enum class LibraryFilter(val labelRes: Int) {
     ALL(R.string.pm_filter_all),
+    ARTISTS(R.string.pm_filter_artists),
+    GENRES(R.string.pm_filter_genres),
     LOCAL(R.string.pm_filter_local),
     DOWNLOADED(R.string.pm_filter_downloaded),
     RECENT(R.string.pm_filter_recent),
@@ -122,11 +127,16 @@ fun LibraryScreen(
     supportsParts: (Int) -> Boolean = { false },
     onShowParts: (TrackEntity) -> Unit = {},
     folders: List<LocalFolderEntity> = emptyList(),
-    onRescanFolder: (String) -> Unit = {}
+    onRescanFolder: (String) -> Unit = {},
+    filter: LibraryFilter = LibraryFilter.ALL,
+    onFilterChange: (LibraryFilter) -> Unit = {},
+    artists: List<ArtistSummary> = emptyList(),
+    genres: List<GenreSummary> = emptyList(),
+    onOpenArtist: (Long) -> Unit = {},
+    onOpenGenre: (Long) -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var sort by remember { mutableStateOf(LibrarySort.TITLE) }
     var query by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf(setOf<Long>()) }
@@ -148,7 +158,7 @@ fun LibraryScreen(
             LibraryFilter.DOWNLOADED -> offline.filter { it.downloadState == DOWNLOAD_COMPLETED }
             LibraryFilter.RECENT -> offline
             LibraryFilter.FAVORITES -> tracks.filter { it.isFavorite }
-            LibraryFilter.FOLDERS -> emptyList()
+            LibraryFilter.FOLDERS, LibraryFilter.ARTISTS, LibraryFilter.GENRES -> emptyList()
         }.filter {
             query.isBlank() ||
                 it.title.contains(query, true) ||
@@ -161,6 +171,15 @@ fun LibraryScreen(
             LibrarySort.DURATION -> base.sortedByDescending { it.durationMs }
             LibrarySort.ADDED -> base.sortedByDescending { it.addedAt }
         }
+    }
+
+    val filteredArtists = remember(artists, query) {
+        val needle = query.trim()
+        artists.filter { needle.isEmpty() || it.name.contains(needle, ignoreCase = true) }
+    }
+    val filteredGenres = remember(genres, query) {
+        val needle = query.trim()
+        genres.filter { needle.isEmpty() || it.name.contains(needle, ignoreCase = true) }
     }
 
     val entries = remember(filtered, groupParts) {
@@ -359,7 +378,7 @@ fun LibraryScreen(
                     FilterPill(
                         label = stringResource(item.labelRes),
                         selected = filter == item,
-                        onClick = { filter = item }
+                        onClick = { onFilterChange(item) }
                     )
                 }
             }
@@ -428,20 +447,70 @@ fun LibraryScreen(
                     }
                 }
             }
+        } else if (filter == LibraryFilter.ARTISTS) {
+            if (showSearch) {
+                item { LibrarySearchField(query, { query = it }) }
+            }
+            if (filteredArtists.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = stringResource(
+                            if (artists.isEmpty()) R.string.pm_artists_empty_title
+                            else R.string.pm_artists_no_match
+                        ),
+                        description = stringResource(R.string.pm_artists_empty_desc),
+                        icon = Icons.Rounded.Person
+                    )
+                }
+            } else {
+                item {
+                    Text(
+                        text = stringResource(R.string.pm_artists_count, filteredArtists.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                items(filteredArtists, key = { it.artistId }) { artist ->
+                    LibraryArtistRow(
+                        artist = artist,
+                        onClick = { onOpenArtist(artist.artistId) }
+                    )
+                }
+            }
+        } else if (filter == LibraryFilter.GENRES) {
+            if (showSearch) {
+                item { LibrarySearchField(query, { query = it }) }
+            }
+            if (filteredGenres.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = stringResource(
+                            if (genres.isEmpty()) R.string.pm_genres_empty_title
+                            else R.string.pm_genres_no_match
+                        ),
+                        description = stringResource(R.string.pm_genres_empty_desc),
+                        icon = Icons.Rounded.MusicNote
+                    )
+                }
+            } else {
+                item {
+                    Text(
+                        text = stringResource(R.string.pm_genres_count, filteredGenres.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                items(filteredGenres, key = { it.genreId }) { genre ->
+                    LibraryGenreRow(
+                        genre = genre,
+                        onClick = { onOpenGenre(genre.genreId) }
+                    )
+                }
+            }
         } else {
         item {
             if (showSearch) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(stringResource(R.string.pm_library_search_hint)) },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null)
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp)
-                )
+                LibrarySearchField(query, { query = it })
             }
         }
 
@@ -703,6 +772,106 @@ fun LibraryScreen(
                     Text(stringResource(R.string.pm_action_cancel))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun LibrarySearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text(stringResource(R.string.pm_library_search_hint)) },
+        leadingIcon = {
+            Icon(Icons.Rounded.Search, contentDescription = null)
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(8.dp)
+    )
+}
+
+@Composable
+private fun LibraryArtistRow(artist: ArtistSummary, onClick: () -> Unit) {
+    val context = LocalContext.current
+    LibraryGroupRow(
+        name = artist.name,
+        summary = stringResource(
+            R.string.pm_playlist_summary,
+            artist.trackCount,
+            formatTotalDuration(context, artist.totalDurationMs)
+        ),
+        icon = Icons.Rounded.Person,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun LibraryGenreRow(genre: GenreSummary, onClick: () -> Unit) {
+    val context = LocalContext.current
+    LibraryGroupRow(
+        name = genre.name,
+        summary = stringResource(
+            R.string.pm_playlist_summary,
+            genre.trackCount,
+            formatTotalDuration(context, genre.totalDurationMs)
+        ),
+        icon = Icons.Rounded.MusicNote,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun LibraryGroupRow(
+    name: String,
+    summary: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(colors.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant
         )
     }
 }

@@ -54,6 +54,17 @@ downloads sheet or pick the folder again in **Profile → Download paths**. HLS-
 handled through FFmpeg when possible. Audio is remuxed or extracted with stream copy, never
 re-encoded.
 
+### How do I browse or play music by artist or genre?
+
+Open **Your Library** and pick the **Artists** or **Genres** filter pill. Tap a name to open its
+page; **Play all** starts every song in that group and the shuffle button randomizes them. Artist
+pages list albums and their tracks; genre pages also show top artists, which open their artist page.
+
+Genres come from embedded local-file tags and from known genre words in online service tags. A
+YouTube video often has no reliable genre metadata, so its genres can be empty. Use the **⋮**
+menu on any song and choose **Edit genres** to add or replace them (comma-separated, e.g.
+`Hip-Hop, R&B`). Your manual genres stay in place when local folders are rescanned.
+
 ### Where are downloads saved?
 
 By default under the app-private `files/music` directory, using the audio template in

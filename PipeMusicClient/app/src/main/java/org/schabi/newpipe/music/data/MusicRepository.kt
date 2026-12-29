@@ -69,6 +69,9 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
 
     suspend fun getTrack(id: Long): TrackEntity? = trackDao.getById(id)
 
+    suspend fun setManualGenres(trackId: Long, names: List<String>) =
+        trackRepository.setManualGenres(trackId, names)
+
     suspend fun getTracks(ids: List<Long>): List<TrackEntity> {
         if (ids.isEmpty()) {
             return emptyList()

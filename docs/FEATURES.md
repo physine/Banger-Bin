@@ -44,9 +44,16 @@ No audio is copied into the app. Metadata, embedded artwork, duration, bitrate a
 hierarchy are stored; the folder tree is shown under **Folders**, where each scanned root can be
 rescanned and each folder can be played. Rescans update changed files, skip unchanged ones and mark
 files that disappeared as unavailable while keeping their playlists and statistics. Filter pills:
-All, Local, Downloaded, Recently added, Favourites, Folders. Multi-selection enables batch
-playlist/favourite/delete actions for songs. Removing a local in-place row never deletes the real
-file.
+All, Artists, Genres, Local, Downloaded, Recently added, Favourites, Folders. Multi-selection
+enables batch playlist/favourite/delete actions for songs. Removing a local in-place row never
+deletes the real file.
+
+**Artists** and **Genres** browse the normalized library. Each list shows song counts and total
+duration; tapping an artist opens a page with their tracks, albums and Play all / Shuffle. A genre
+page shows its songs, top artists (tappable to open the artist) and albums, again with Play all and
+Shuffle. Genres are read from embedded local-file tags and from genre words in online service tags
+(Bandcamp, SoundCloud, YouTube keywords); every song also has **Edit genres** in its ⋮ menu, which
+replaces the song's genres manually. Genres with no remaining songs are hidden.
 
 <img src="images/screenshots/03-library.png" width="260" alt="Library screen">
 

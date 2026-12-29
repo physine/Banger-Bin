@@ -40,7 +40,9 @@ import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
 import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
+import org.schabi.newpipe.music.data.db.GenreSource
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.GenreTagMatcher
 import org.schabi.newpipe.music.download.AppPrivateDownloadDestination
 import org.schabi.newpipe.music.download.DownloadPathTemplate
 import org.schabi.newpipe.music.download.DownloadTemplateContext
@@ -182,6 +184,17 @@ class AudioDownloadWorker(
             val resolver = AudioStreamResolver(applicationContext)
             val info = withContext(Dispatchers.IO) {
                 resolver.loadInfo(track.serviceId, track.remoteUrl)
+            }
+            val genreHints = GenreTagMatcher.fromTags(info.tags)
+            if (genreHints.isNotEmpty()) {
+                runCatching {
+                    MusicGraph.tracks.attachAutoGenres(
+                        trackId,
+                        genreHints,
+                        GenreSource.EXTRACTOR,
+                        0.6f
+                    )
+                }
             }
             checkCancelled(trackId)
             val stream = resolver.pickDownloadStream(info, MusicGraph.preferences.downloadQuality.value)

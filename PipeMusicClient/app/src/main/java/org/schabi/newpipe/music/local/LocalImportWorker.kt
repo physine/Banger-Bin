@@ -23,6 +23,7 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.music.MusicGraph
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.GenreNames
 import org.schabi.newpipe.music.ui.MusicMainActivity
 import java.io.File
 import java.security.MessageDigest
@@ -340,6 +341,7 @@ class LocalImportWorker(
             -1L
         }
         return if (id > 0) {
+            runCatching { MusicGraph.tracks.replaceEmbeddedGenres(id, prepared.genres) }
             true
         } else {
             prepared.newArtworkPath?.let { runCatching { File(it).delete() } }
@@ -379,6 +381,7 @@ class LocalImportWorker(
             )
         return try {
             MusicGraph.repository.replaceLocalTrack(existing, updated)
+            runCatching { MusicGraph.tracks.replaceEmbeddedGenres(existing.id, prepared.genres) }
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -421,7 +424,8 @@ class LocalImportWorker(
             bitrateBps = bits,
             fileSize = item.size ?: 0L,
             mimeType = item.mimeType,
-            newArtworkPath = newArtwork
+            newArtworkPath = newArtwork,
+            genres = GenreNames.parse(metadata.genre)
         )
     }
 
@@ -539,7 +543,8 @@ class LocalImportWorker(
         val bitrateBps: Int,
         val fileSize: Long,
         val mimeType: String?,
-        val newArtworkPath: String?
+        val newArtworkPath: String?,
+        val genres: List<String>
     )
 
     companion object {

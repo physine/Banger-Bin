@@ -63,3 +63,7 @@ data class SongGroup(
     val title: String,
     val tracks: List<LibrarySong>
 )
+
+/** Primary and featured credits together, in that order and without duplicate tracks. */
+val ArtistDetail.allTracks: List<LibrarySong>
+    get() = (tracks + featuredTracks).distinctBy { it.track.id }

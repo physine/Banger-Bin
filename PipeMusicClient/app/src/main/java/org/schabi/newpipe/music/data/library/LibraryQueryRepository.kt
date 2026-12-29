@@ -9,6 +9,9 @@ import org.schabi.newpipe.music.data.db.TrackArtistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.data.db.TrackGenreEntity
 import org.schabi.newpipe.music.data.db.TrackStatsEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
 import java.util.Locale
 
 /**
@@ -118,7 +121,7 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
     ): List<LibrarySong> = listSongs(sort, descending, genreId = genreId)
 
     suspend fun artists(): List<ArtistSummary> =
-        artistDao.getWithCounts().map {
+        artistDao.getWithCounts().filter { it.trackCount > 0 }.map {
             ArtistSummary(
                 artistId = it.artistId,
                 name = it.name,
@@ -129,7 +132,7 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
         }
 
     suspend fun genres(): List<GenreSummary> =
-        genreDao.getWithCounts().map {
+        genreDao.getWithCounts().filter { it.trackCount > 0 }.map {
             GenreSummary(
                 genreId = it.genreId,
                 name = it.name,
@@ -138,6 +141,46 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
                 totalDurationMs = it.totalDurationMs
             )
         }
+
+    fun observeArtists(): Flow<List<ArtistSummary>> =
+        db.invalidationTracker
+            .createFlow("music_artists", "music_track_artists", "music_tracks")
+            .mapLatest { artists() }
+            .distinctUntilChanged()
+
+    fun observeGenres(): Flow<List<GenreSummary>> =
+        db.invalidationTracker
+            .createFlow("music_genres", "music_track_genres", "music_tracks")
+            .mapLatest { genres() }
+            .distinctUntilChanged()
+
+    fun observeArtistDetail(artistId: Long): Flow<ArtistDetail?> =
+        observeLibraryTables()
+            .mapLatest { artistDetail(artistId) }
+            .distinctUntilChanged()
+
+    fun observeGenreDetail(genreId: Long): Flow<GenreDetail?> =
+        observeLibraryTables()
+            .mapLatest { genreDetail(genreId) }
+            .distinctUntilChanged()
+
+    fun observeTrackGenreNames(trackId: Long): Flow<List<String>> =
+        db.invalidationTracker
+            .createFlow("music_track_genres", "music_genres", "music_tracks")
+            .mapLatest { genreDao.namesForTrack(trackId) }
+            .distinctUntilChanged()
+
+    private fun observeLibraryTables(): Flow<Set<String>> =
+        db.invalidationTracker.createFlow(
+            "music_tracks",
+            "music_audio_files",
+            "music_artists",
+            "music_track_artists",
+            "music_genres",
+            "music_track_genres",
+            "music_albums",
+            "music_track_stats"
+        )
 
     suspend fun groupByArtist(
         sort: SongSort = SongSort.TITLE,
@@ -214,16 +257,20 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
             genre = genre,
             tracks = all.filter { song -> song.genres.any { it.genreId == genreId } },
             topArtists = topArtists,
-            albums = genreDao.albums(genreId).map {
-                AlbumSummary(it.albumId, it.title, it.year, it.artworkUri, it.trackCount)
-            }
+            albums = genreDao.albums(genreId)
+                .filter { it.trackCount > 0 }
+                .map {
+                    AlbumSummary(it.albumId, it.title, it.year, it.artworkUri, it.trackCount)
+                }
         )
     }
 
     private suspend fun Snapshot.albumDaoWithCounts(artistId: Long): List<AlbumSummary> =
-        albumDao.getWithCountsByArtist(artistId).map {
-            AlbumSummary(it.albumId, it.title, it.year, it.artworkUri, it.trackCount)
-        }
+        albumDao.getWithCountsByArtist(artistId)
+            .filter { it.trackCount > 0 }
+            .map {
+                AlbumSummary(it.albumId, it.title, it.year, it.artworkUri, it.trackCount)
+            }
 
     private fun comparator(sort: SongSort, descending: Boolean): Comparator<LibrarySong> {
         val ascending = when (sort) {

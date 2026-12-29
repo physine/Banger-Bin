@@ -81,9 +81,11 @@ Entities:
 library repositories live in `music/data/library`: `TrackRepository` (insert logical tracks,
 metadata sync, `mergeTracks`), `AudioFileRepository` (quality scoring and canonical file selection),
 `PlaylistRepository` (idempotent cross-reference operations) and `LibraryQueryRepository` (sorted
-song list, artist/genre grouping and detail queries). `Track.canonicalAudioFileId` is the
-authoritative canonical file; the legacy playback columns (`mediaUri`, `fileSize`, `mimeType`,
-`bitrateBps`) are mirrored from it while the current player still reads them.
+song list, artist/genre grouping and detail queries). Its Room-invalidation flows drive the
+Artists and Genres filters and their detail screens in `ui/screens/CollectionScreens.kt`.
+`Track.canonicalAudioFileId` is the authoritative canonical file; the legacy playback columns
+(`mediaUri`, `fileSize`, `mimeType`, `bitrateBps`) are mirrored from it while the current player
+still reads them.
 
 Local tracks keep their playlist/favourite/statistics row when a rescan marks the document missing;
 a later rescan restores it. `MusicPreferences` is `SharedPreferences`-backed and stores theme, audio

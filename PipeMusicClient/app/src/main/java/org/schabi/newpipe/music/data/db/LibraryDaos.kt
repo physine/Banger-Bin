@@ -168,6 +168,9 @@ interface TrackArtistDao {
 
     @Query("DELETE FROM music_track_artists WHERE trackId = :trackId")
     suspend fun deleteForTrack(trackId: Long)
+
+    @Query("DELETE FROM music_track_artists WHERE trackId = :trackId AND artistId = :artistId")
+    suspend fun delete(trackId: Long, artistId: Long)
 }
 
 @Dao
@@ -222,6 +225,13 @@ interface GenreDao {
             "GROUP BY al.albumId ORDER BY al.title COLLATE NOCASE ASC"
     )
     suspend fun albums(genreId: Long): List<AlbumWithCountRow>
+
+    @Query(
+        "SELECT g.name FROM music_genres g " +
+            "INNER JOIN music_track_genres tg ON tg.genreId = g.genreId " +
+            "WHERE tg.trackId = :trackId ORDER BY g.name COLLATE NOCASE ASC"
+    )
+    suspend fun namesForTrack(trackId: Long): List<String>
 }
 
 @Dao
