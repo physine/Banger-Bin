@@ -302,8 +302,9 @@ speech button, recent commands, example chips and a settings gear.
   honors duration, track count, mood/genre preference, excluded version tags and no-repeat.
 - **Downloads and binning**: `download this` reuses the normal WorkManager/path-template pipeline;
   `download the flac` / lossless upgrade checks the library and searches Bandcamp for a matching
-  lossless source. `bin this and download the flac` confirms, removes the current track from the
-  library/playlists (local in-place files are not deleted), then starts the lossless search.
+  lossless source. `bin this and download the flac` confirms, removes the track from the library,
+  playlists and live playback queue (local in-place files are not deleted; removing the playing
+  track advances to the next queued song), then starts the lossless search.
 - **Filters, tags and radio**: `show my flac tracks`, `missing genre`, `downloaded last week` and
   `artists I haven't played in 3 months` open Your Library with a clearable command-filter chip.
   `set genre of this track to …` and `mark version as Live` update metadata manually (undo

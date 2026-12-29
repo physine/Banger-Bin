@@ -118,6 +118,34 @@ class PlaybackQueue(initial: List<TrackEntity> = emptyList(), startIndex: Int = 
         return current
     }
 
+    /**
+     * Removes every queued copy of the given track ids. If the playing song is removed, the queue
+     * stays at the same position (which now holds the next song), or clamps to the new last song.
+     */
+    fun removeTracks(ids: Set<Long>): Boolean {
+        if (ids.isEmpty() || items.none { it.id in ids }) {
+            return false
+        }
+        val currentId = current?.id
+        val removedCurrent = currentId != null && currentId in ids
+        items.removeAll { it.id in ids }
+        if (items.isEmpty()) {
+            currentIndex = -1
+            order = emptyList()
+            orderPosition = 0
+            return true
+        }
+        currentIndex = if (removedCurrent) {
+            currentIndex.coerceIn(0, items.lastIndex)
+        } else {
+            items.indexOfFirst { it.id == currentId }
+                .takeIf { it >= 0 }
+                ?: currentIndex.coerceIn(0, items.lastIndex)
+        }
+        rebuildOrder()
+        return true
+    }
+
     fun removeAt(index: Int): TrackEntity? {
         if (index !in items.indices) {
             return null

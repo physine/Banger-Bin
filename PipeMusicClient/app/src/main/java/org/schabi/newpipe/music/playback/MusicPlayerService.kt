@@ -191,6 +191,11 @@ class MusicPlayerService : Service(), Player.Listener {
                 addToQueue(ids, intent.getBooleanExtra(EXTRA_NEXT, false))
             }
 
+            ACTION_REMOVE_TRACKS -> {
+                val ids = intent.getLongArrayExtra(EXTRA_IDS)?.toSet().orEmpty()
+                removeTracks(ids)
+            }
+
             ACTION_JUMP -> jumpTo(intent.getIntExtra(EXTRA_INDEX, 0))
             ACTION_REMOVE -> removeAt(intent.getIntExtra(EXTRA_INDEX, 0))
             ACTION_MOVE -> {
@@ -566,6 +571,29 @@ class MusicPlayerService : Service(), Player.Listener {
                 saveQueue()
                 publish()
             }
+        }
+    }
+
+    /**
+     * Removes binned tracks from the live queue. Removing the playing song advances to the next
+     * queued track (or stops when the queue empties); otherwise the queue is saved in place.
+     */
+    private fun removeTracks(ids: Set<Long>) {
+        if (ids.isEmpty()) {
+            return
+        }
+        val currentId = queue.current?.id
+        val currentRemoved = currentId != null && currentId in ids
+        if (!queue.removeTracks(ids)) {
+            return
+        }
+        if (queue.isEmpty) {
+            stopPlayback()
+        } else if (currentRemoved) {
+            playCurrent(0)
+        } else {
+            saveQueue()
+            publish()
         }
     }
 
@@ -1008,6 +1036,7 @@ class MusicPlayerService : Service(), Player.Listener {
         const val ACTION_TOGGLE_SHUFFLE = "org.schabi.newpipe.music.TOGGLE_SHUFFLE"
         const val ACTION_EXPAND_CURRENT = "org.schabi.newpipe.music.EXPAND_CURRENT"
         const val ACTION_ADD_QUEUE = "org.schabi.newpipe.music.ADD_QUEUE"
+        const val ACTION_REMOVE_TRACKS = "org.schabi.newpipe.music.REMOVE_TRACKS"
         const val ACTION_JUMP = "org.schabi.newpipe.music.JUMP"
         const val ACTION_REMOVE = "org.schabi.newpipe.music.REMOVE"
         const val ACTION_MOVE = "org.schabi.newpipe.music.MOVE"

@@ -592,9 +592,8 @@ class CommandEngine(
         if (tracks.isEmpty()) {
             return CommandOutcome("I couldn't find that track in your Bin.")
         }
-        val current = currentTrack()
-        if (current != null && tracks.any { it.id == current.id }) {
-            runCatching { MusicPlayerController.next(context) }
+        runCatching {
+            MusicPlayerController.removeTracksFromQueue(context, tracks.map { it.id })
         }
         val sources = tracks.toList()
         repository.deleteTracks(tracks)

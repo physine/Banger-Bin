@@ -193,6 +193,20 @@ object MusicPlayerController {
         }
     }
 
+    /** Removes binned tracks from the live queue; no-op when none of them are queued. */
+    fun removeTracksFromQueue(context: Context, ids: List<Long>) {
+        if (ids.isEmpty()) {
+            return
+        }
+        val queuedIds = _state.value.queue.mapTo(HashSet()) { it.id }
+        if (ids.none { it in queuedIds }) {
+            return
+        }
+        send(context, MusicPlayerService.ACTION_REMOVE_TRACKS) {
+            putExtra(MusicPlayerService.EXTRA_IDS, ids.toLongArray())
+        }
+    }
+
     fun stop(context: Context) {
         context.stopService(Intent(context, MusicPlayerService::class.java))
         _state.value = PlayerUiState()

@@ -35,6 +35,37 @@ class PlaybackQueueTest {
     }
 
     @Test
+    fun `removing a queued track keeps the current song`() {
+        val queue = queue()
+        queue.jumpTo(1)
+
+        assertTrue(queue.removeTracks(setOf(3L)))
+        assertEquals(2L, queue.current?.id)
+        assertEquals(2, queue.size)
+        assertEquals(listOf(1L, 2L), queue.tracks.map { it.id })
+    }
+
+    @Test
+    fun `removing the current track advances to the next one`() {
+        val queue = queue()
+        queue.jumpTo(1)
+
+        assertTrue(queue.removeTracks(setOf(2L)))
+        assertEquals(3L, queue.current?.id)
+        assertEquals(2, queue.size)
+    }
+
+    @Test
+    fun `removing the only queued track empties the queue`() {
+        val queue = PlaybackQueue(listOf(track(3)), startIndex = 0)
+
+        assertTrue(queue.removeTracks(setOf(3L)))
+        assertTrue(queue.isEmpty)
+        assertNull(queue.current)
+        assertFalse(queue.removeTracks(setOf(3L)))
+    }
+
+    @Test
     fun `repeat all wraps around at the end`() {
         val queue = queue()
         queue.setRepeatMode(PlaybackQueue.REPEAT_ALL)
