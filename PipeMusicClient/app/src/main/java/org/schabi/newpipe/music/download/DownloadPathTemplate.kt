@@ -62,7 +62,9 @@ object DownloadPathTemplate {
         "channel"
     )
 
-    private val placeholder = Regex("\\{([A-Za-z][A-Za-z0-9_]*)}")
+    // Escape BOTH braces: Android's ICU regex rejects an unescaped closing brace here even
+    // though desktop JVMs accept the pattern, which made every download fail on device.
+    private val placeholder = Regex("\\{([A-Za-z][A-Za-z0-9_]*)\\}")
     private val illegalCharacters = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F\\u007F]")
     private val whitespace = Regex("\\s+")
     private val reservedNames = buildSet {
