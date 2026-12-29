@@ -178,6 +178,16 @@ class MusicPlayerService : Service(), Player.Listener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Swiping Banger Bin out of recents shuts the app down, so playback must stop with it instead
+     * of staying alive as a background service. The manifest also marks the service
+     * `stopWithTask` as a safety net for devices that do not call this callback.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopPlayback()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         saveQueue()
         tickerJob?.cancel()
