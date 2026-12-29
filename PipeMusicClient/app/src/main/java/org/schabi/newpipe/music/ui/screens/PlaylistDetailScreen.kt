@@ -69,14 +69,17 @@ import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.PlaylistOrder
 import org.schabi.newpipe.music.data.PlaylistSort
+import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.PlaylistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.download.DownloadLengthFilter
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.stream.PartGroups
 import org.schabi.newpipe.music.ui.components.Artwork
+import org.schabi.newpipe.music.ui.components.DeleteFailedDownloadsDialog
 import org.schabi.newpipe.music.ui.components.DownloadLengthDialog
 import org.schabi.newpipe.music.ui.components.EmptyState
+import org.schabi.newpipe.music.ui.components.FailedDownloadsPanel
 import org.schabi.newpipe.music.ui.components.PartGroupRow
 import org.schabi.newpipe.music.ui.components.SongRow
 import org.schabi.newpipe.music.ui.components.trackEntries
@@ -101,6 +104,8 @@ fun PlaylistDetailScreen(
     onAddTracks: (List<Long>) -> Unit = {},
     onRemoveTracks: (List<TrackEntity>) -> Unit = {},
     onDownloadAll: (List<TrackEntity>) -> Unit = {},
+    onRetryFailed: (List<TrackEntity>) -> Unit = {},
+    onDeleteFailed: (List<TrackEntity>) -> Unit = {},
     folderRule: String? = null,
     onFolderRuleChange: (String?) -> Unit = {},
     linkedSourceName: String? = null,
@@ -113,6 +118,7 @@ fun PlaylistDetailScreen(
     var menu by remember { mutableStateOf(false) }
     var folderRuleDialog by remember { mutableStateOf(false) }
     var downloadLengthDialog by remember { mutableStateOf(false) }
+    var deleteFailedDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
     var deleteDialog by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf(playlist?.name.orEmpty()) }
@@ -132,6 +138,7 @@ fun PlaylistDetailScreen(
     }
     // Songs in the order they are listed, with the parts of a video next to each other.
     val listed = remember(entries) { entries.flatMap { it.tracks } }
+    val failedTracks = remember(tracks) { tracks.filter { it.downloadState == DOWNLOAD_FAILED } }
 
     LazyColumn(
         modifier = Modifier
@@ -371,6 +378,16 @@ fun PlaylistDetailScreen(
             }
         }
 
+        if (failedTracks.isNotEmpty()) {
+            item {
+                FailedDownloadsPanel(
+                    failedCount = failedTracks.size,
+                    onRetry = { onRetryFailed(failedTracks) },
+                    onDelete = { deleteFailedDialog = true }
+                )
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier
@@ -593,6 +610,17 @@ fun PlaylistDetailScreen(
                 TextButton(onClick = { deleteDialog = false }) {
                     Text(stringResource(R.string.pm_action_cancel))
                 }
+            }
+        )
+    }
+
+    if (deleteFailedDialog && failedTracks.isNotEmpty()) {
+        DeleteFailedDownloadsDialog(
+            failedCount = failedTracks.size,
+            onDismiss = { deleteFailedDialog = false },
+            onConfirm = {
+                deleteFailedDialog = false
+                onDeleteFailed(failedTracks)
             }
         )
     }
