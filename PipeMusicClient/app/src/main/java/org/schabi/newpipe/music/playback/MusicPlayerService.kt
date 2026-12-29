@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioAttributes as PlatformAudioAttributes
 import android.os.Build
 import android.os.IBinder
 import android.support.v4.media.MediaMetadataCompat
@@ -68,6 +70,15 @@ class MusicPlayerService : Service(), Player.Listener {
     private var artworkJob: Job? = null
     private var sleepJob: Job? = null
 
+    private lateinit var audioManager: AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private var focusHeld = false
+    private var focusLost = false
+    private var resumeOnFocusGain = false
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        scope.launch { handleAudioFocusChange(change) }
+    }
+
     private var resolving = false
     private var buffering = false
     private var errorMessage: String? = null
@@ -89,14 +100,30 @@ class MusicPlayerService : Service(), Player.Listener {
         queue = PlaybackQueue()
 
         createNotificationChannel()
+        audioManager = getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    PlatformAudioAttributes.Builder()
+                        .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+                        .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+        }
 
         player = ExoPlayer.Builder(this).build().apply {
+            // Focus is owned by the service (see handleAudioFocusChange) so that a transient
+            // interruption from another app pauses us and our playback resumes on focus gain.
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                true
+                false
             )
             addListener(this@MusicPlayerService)
         }
@@ -189,6 +216,7 @@ class MusicPlayerService : Service(), Player.Listener {
     }
 
     override fun onDestroy() {
+        abandonAudioFocus()
         saveQueue()
         tickerJob?.cancel()
         loadJob?.cancel()
@@ -202,6 +230,94 @@ class MusicPlayerService : Service(), Player.Listener {
         scope.cancel()
         super.onDestroy()
     }
+
+    // region audio focus
+
+    private fun requestAudioFocus(): Boolean {
+        if (focusHeld && !focusLost) {
+            return true
+        }
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.requestAudioFocus(it) }
+                ?: AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            focusHeld = true
+            focusLost = false
+            return true
+        }
+        focusHeld = false
+        return false
+    }
+
+    private fun abandonAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        }
+        focusHeld = false
+        focusLost = false
+        resumeOnFocusGain = false
+    }
+
+    /**
+     * Another app taking audio focus pauses playback instead of ducking it. A transient loss
+     * (a call, prompt, navigation or another app's clip) remembers that we were playing and
+     * resumes on gain; a permanent loss leaves playback paused for the user to start again.
+     */
+    private fun handleAudioFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                focusHeld = true
+                focusLost = false
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    if (queue.current != null) {
+                        resume()
+                    }
+                } else if (!player.playWhenReady && !player.isPlaying && !resolving) {
+                    abandonAudioFocus()
+                }
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                focusLost = true
+                if (player.playWhenReady || player.isPlaying || resolving) {
+                    resumeOnFocusGain = true
+                }
+                if (player.playWhenReady || player.isPlaying) {
+                    player.pause()
+                    saveQueue()
+                    publish()
+                    updateNotification()
+                }
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                focusLost = true
+                focusHeld = false
+                resumeOnFocusGain = false
+                if (player.playWhenReady || player.isPlaying) {
+                    player.pause()
+                    saveQueue()
+                    publish()
+                    updateNotification()
+                }
+            }
+        }
+    }
+
+    // endregion
 
     // region queue / playback
 
@@ -221,6 +337,8 @@ class MusicPlayerService : Service(), Player.Listener {
     private fun playCurrent(positionMs: Long, resetRetry: Boolean = true) {
         val track = queue.current ?: return
         loadJob?.cancel()
+        resumeOnFocusGain = false
+        val focusGranted = requestAudioFocus()
         if (resetRetry) {
             retryCount = 0
         }
@@ -262,6 +380,7 @@ class MusicPlayerService : Service(), Player.Listener {
             errorMessage = getString(R.string.pm_playback_error_missing_file)
             player.stop()
             player.clearMediaItems()
+            abandonAudioFocus()
             publish()
             updateNotification()
             return
@@ -272,7 +391,7 @@ class MusicPlayerService : Service(), Player.Listener {
             if (positionMs > 0) {
                 player.seekTo(positionMs)
             }
-            player.playWhenReady = true
+            player.playWhenReady = focusGranted
             recordPlayed(track)
             return
         }
@@ -298,7 +417,8 @@ class MusicPlayerService : Service(), Player.Listener {
                 if (positionMs > 0) {
                     player.seekTo(positionMs)
                 }
-                player.playWhenReady = true
+                // A pause/focus loss while this stream was resolving must win over the start.
+                player.playWhenReady = focusHeld && !focusLost && !resumeOnFocusGain
                 updateMetadata(track)
                 publish()
                 recordPlayed(track)
@@ -306,6 +426,7 @@ class MusicPlayerService : Service(), Player.Listener {
                 audioQuality = null
                 errorMessage = friendlyError(throwable)
                 buffering = false
+                abandonAudioFocus()
                 publish()
                 updateNotification()
                 Log.w(TAG, "Could not resolve audio for track ${track.id}", throwable)
@@ -322,8 +443,11 @@ class MusicPlayerService : Service(), Player.Listener {
     private fun toggle() {
         when {
             player.playbackState == Player.STATE_ENDED -> {
-                player.seekTo(0)
-                player.play()
+                resumeOnFocusGain = false
+                if (requestAudioFocus()) {
+                    player.seekTo(0)
+                    player.play()
+                }
             }
 
             player.isPlaying -> pause()
@@ -334,6 +458,10 @@ class MusicPlayerService : Service(), Player.Listener {
     private fun resume() {
         // While resolving the player is idle on purpose; restarting would throw the load away.
         if (queue.current == null || resolving) {
+            return
+        }
+        resumeOnFocusGain = false
+        if (!requestAudioFocus()) {
             return
         }
         when (player.playbackState) {
@@ -352,6 +480,7 @@ class MusicPlayerService : Service(), Player.Listener {
 
     private fun pause() {
         player.pause()
+        abandonAudioFocus()
         saveQueue()
         publish()
         updateNotification()
@@ -362,6 +491,7 @@ class MusicPlayerService : Service(), Player.Listener {
         if (next == null) {
             player.pause()
             player.seekTo(0)
+            abandonAudioFocus()
             publish()
         } else {
             playCurrent(0)
@@ -421,6 +551,7 @@ class MusicPlayerService : Service(), Player.Listener {
         saveQueue()
         player.stop()
         player.clearMediaItems()
+        abandonAudioFocus()
         queue = PlaybackQueue()
         MusicPlayerController.publish(PlayerUiState())
         stopForegroundCompat()
@@ -429,15 +560,18 @@ class MusicPlayerService : Service(), Player.Listener {
 
     private fun advance(automatic: Boolean) {
         if (automatic && queue.repeatMode == PlaybackQueue.REPEAT_ONE && queue.current != null) {
-            player.seekTo(0)
-            player.play()
-            publish()
+            if (requestAudioFocus()) {
+                player.seekTo(0)
+                player.play()
+                publish()
+            }
             return
         }
         val next = queue.next(automatic)
         if (next == null) {
             player.pause()
             player.seekTo(0)
+            abandonAudioFocus()
             publish()
             updateNotification()
         } else {
@@ -480,6 +614,7 @@ class MusicPlayerService : Service(), Player.Listener {
         errorMessage = friendlyError(error)
         buffering = false
         resolving = false
+        abandonAudioFocus()
         publish()
         updateNotification()
         Log.e(TAG, "Playback error ${error.errorCodeName}", error)
