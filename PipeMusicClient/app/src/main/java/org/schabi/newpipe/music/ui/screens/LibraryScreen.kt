@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -66,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
-import org.schabi.newpipe.music.data.db.LibraryStats
 import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL
 import org.schabi.newpipe.music.data.db.TrackEntity
@@ -104,7 +104,6 @@ enum class LibrarySort(val labelRes: Int) {
 @Composable
 fun LibraryScreen(
     tracks: List<TrackEntity>,
-    stats: LibraryStats,
     importState: ImportState,
     player: PlayerUiState,
     onImport: () -> Unit,
@@ -136,6 +135,8 @@ fun LibraryScreen(
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var folderExpanded by remember { mutableStateOf(setOf<String>()) }
     var knownFolderRoots by remember { mutableStateOf(setOf<String>()) }
+    var showSearch by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
 
     val offline = tracks.filter {
         it.type == TRACK_TYPE_LOCAL || it.downloadState == DOWNLOAD_COMPLETED
@@ -191,60 +192,73 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.pm_library_title),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.pm_library_subtitle_scan),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.pm_library_title),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
                 if (activeDownloads > 0) {
                     IconButton(onClick = onOpenDownloads) {
                         Icon(
                             imageVector = Icons.Rounded.CloudDownload,
                             contentDescription = stringResource(R.string.pm_action_view_downloads),
-                            tint = colors.primary
+                            tint = colors.onSurface
                         )
                     }
                 }
-                IconButton(onClick = onImport) {
+                IconButton(onClick = {
+                    if (showSearch) {
+                        showSearch = false
+                        query = ""
+                    } else {
+                        showSearch = true
+                    }
+                }) {
                     Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = stringResource(R.string.pm_action_add_folder),
-                        tint = colors.primary
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.pm_search_library_hint),
+                        tint = colors.onSurface
                     )
                 }
-            }
-        }
-
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row {
-                    StatBlock(
-                        value = "${stats.trackCount}",
-                        label = stringResource(R.string.pm_library_stat_songs),
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatBlock(
-                        value = formatTotalDuration(context, stats.totalDurationMs),
-                        label = stringResource(R.string.pm_library_stat_duration),
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatBlock(
-                        value = formatBytes(stats.totalBytes),
-                        label = stringResource(R.string.pm_library_stat_size),
-                        modifier = Modifier.weight(1f)
-                    )
+                Box {
+                    IconButton(onClick = { addMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.pm_action_add),
+                            tint = colors.onSurface
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = addMenu,
+                        onDismissRequest = { addMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.pm_action_add_folder)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                            },
+                            onClick = {
+                                addMenu = false
+                                onImport()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.pm_action_add_file)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.MusicNote, contentDescription = null)
+                            },
+                            onClick = {
+                                addMenu = false
+                                onImportFile()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -336,61 +350,6 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else {
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = colors.primary
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.pm_scan_card_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.pm_scan_card_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onImport, shape = CircleShape) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.pm_action_add_folder))
-                        }
-                        TextButton(onClick = onImportFile, shape = CircleShape) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.pm_action_add_file))
-                        }
-                    }
-                }
             }
         }
 
@@ -471,43 +430,18 @@ fun LibraryScreen(
             }
         } else {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showSearch) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text(stringResource(R.string.pm_library_search_hint)) },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null)
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(8.dp)
                 )
-                Spacer(Modifier.width(8.dp))
-                Box {
-                    IconButton(onClick = { sortMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sort,
-                            contentDescription = stringResource(R.string.pm_sort_title),
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = sortMenu,
-                        onDismissRequest = { sortMenu = false }
-                    ) {
-                        LibrarySort.entries.toList().forEach { item ->
-                            val label = stringResource(item.labelRes)
-                            DropdownMenuItem(
-                                text = { Text(if (sort == item) "✓ $label" else label) },
-                                onClick = {
-                                    sort = item
-                                    sortMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -644,9 +578,44 @@ fun LibraryScreen(
         } else {
             if (filtered.isNotEmpty()) {
                 item {
-                    SectionTitle(
-                        title = stringResource(R.string.pm_tracks_count, filtered.size)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pm_tracks_count, filtered.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box {
+                            IconButton(
+                                onClick = { sortMenu = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sort,
+                                    contentDescription = stringResource(R.string.pm_sort_title),
+                                    tint = colors.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = sortMenu,
+                                onDismissRequest = { sortMenu = false }
+                            ) {
+                                LibrarySort.entries.toList().forEach { item ->
+                                    val label = stringResource(item.labelRes)
+                                    DropdownMenuItem(
+                                        text = { Text(if (sort == item) "✓ $label" else label) },
+                                        onClick = {
+                                            sort = item
+                                            sortMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             val songRow: @Composable (TrackEntity) -> Unit = { track ->
@@ -839,7 +808,7 @@ private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
             .clickable { onClick() },
         shape = CircleShape,
         color = if (selected) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onSurface
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         }
@@ -848,9 +817,9 @@ private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.surface
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                MaterialTheme.colorScheme.onSurface
             },
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )

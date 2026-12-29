@@ -84,6 +84,8 @@
     <string name="pm_home_import_local">Import local</string>
     <string name="pm_home_online_search">Search online</string>
     <string name="pm_home_platforms">Platforms</string>
+    <string name="pm_liked_songs">Liked Songs</string>
+    <string name="pm_home_local_files">Local files</string>
     <string name="pm_home_recent_played">Recently played</string>
     <string name="pm_home_recent_added">Recently added</string>
     <string name="pm_home_empty_title">No songs yet</string>
@@ -92,6 +94,9 @@
     <!-- Search -->
     <string name="pm_search_title">Search</string>
     <string name="pm_search_placeholder">Search songs, artists, or paste a link</string>
+    <string name="pm_search_placeholder_spotify">What do you want to listen to?</string>
+    <string name="pm_search_browse_all">Browse all</string>
+    <string name="pm_search_jump_back">Jump back in</string>
     <string name="pm_search_recent">Recent searches</string>
     <string name="pm_search_empty_title">Find music across platforms</string>
     <string name="pm_search_empty_desc">Pick a platform above and enter a keyword, or paste a song or playlist link</string>

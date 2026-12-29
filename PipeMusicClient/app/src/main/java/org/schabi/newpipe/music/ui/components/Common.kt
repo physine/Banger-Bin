@@ -167,7 +167,7 @@ fun SongRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(
                 if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent
             )
@@ -181,21 +181,21 @@ fun SongRow(
                     Modifier.clickable { onClick() }
                 }
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             Artwork(
                 source = track.artworkUri ?: track.thumbnailUrl,
-                size = 54.dp,
-                modifier = Modifier.size(54.dp),
-                shape = RoundedCornerShape(15.dp)
+                size = 52.dp,
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(4.dp)
             )
             if (isCurrent) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(15.dp))
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.42f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -208,7 +208,7 @@ fun SongRow(
                 }
             }
         }
-        Spacer(Modifier.width(13.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,

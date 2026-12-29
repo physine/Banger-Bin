@@ -489,9 +489,18 @@ fun MusicApp(
                         tab == 0 -> {
                             HomeScreen(
                                 services = viewModel.services,
+                                playlists = playlists,
+                                recentlyPlayed = recentlyPlayed,
+                                recentlyAdded = recentlyAdded,
                                 onOpenSearch = { serviceId ->
                                     viewModel.selectService(serviceId)
                                     tab = 1
+                                },
+                                onOpenPlaylists = { tab = 3 },
+                                onOpenLibrary = { tab = 2 },
+                                onOpenPlaylist = { id -> detailPlaylistId = id },
+                                onPlayTrack = { track ->
+                                    viewModel.playTracks(context, listOf(track))
                                 }
                             )
                         }
@@ -523,14 +532,15 @@ fun MusicApp(
                                 onShowParts = { song ->
                                     viewModel.openParts(song.serviceId, song.url, song.title)
                                 },
-                                partCounts = partCounts
+                                partCounts = partCounts,
+                                playlists = playlists,
+                                onOpenPlaylist = { id -> detailPlaylistId = id }
                             )
                         }
 
                         tab == 2 -> {
                             LibraryScreen(
                                 tracks = tracks,
-                                stats = stats,
                                 importState = importState,
                                 player = player,
                                 onImport = { folderLauncher.launch(null) },
