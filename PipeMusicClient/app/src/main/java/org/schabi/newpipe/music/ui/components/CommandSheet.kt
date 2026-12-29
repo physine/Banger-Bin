@@ -68,14 +68,14 @@ import org.schabi.newpipe.music.commands.CommandVoiceRecognizer
 import org.schabi.newpipe.music.ui.viewmodel.CommandUiState
 
 private val COMMAND_EXAMPLES = listOf(
-    "create a playlist of Mallgrab's top songs",
+    "create a playlist of Frank Ocean and start playing it",
+    "add Drake's Time Flies to playlist Gym",
+    "rename playlist Gym to Cardio",
+    "edit title of this song to New Title",
+    "delete playlist Cardio",
     "make a 30-minute gym mix, no slowed",
     "play drake time flies slowed",
-    "bin this and download the flac",
-    "show my flac tracks",
-    "radio from this song",
-    "set genre of this track to Hip-Hop",
-    "sleep timer 30 minutes"
+    "bin this and download the flac"
 )
 
 /**

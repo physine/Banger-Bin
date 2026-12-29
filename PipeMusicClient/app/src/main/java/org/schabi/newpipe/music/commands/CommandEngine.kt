@@ -12,6 +12,7 @@ import org.schabi.newpipe.music.data.MusicRepository
 import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.CommandHistoryEntity
+import org.schabi.newpipe.music.data.db.MetadataSource
 import org.schabi.newpipe.music.data.db.MusicDatabase
 import org.schabi.newpipe.music.data.db.PlaylistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
@@ -115,6 +116,8 @@ class CommandEngine(
         CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX, CommandIntent.CLEAR_QUEUE -> true
         CommandIntent.BIN_TRACK ->
             preferences.commandConfirmDestructive.value || plan.params.lossless
+        CommandIntent.DELETE_TRACK, CommandIntent.DELETE_PLAYLIST ->
+            preferences.commandConfirmDestructive.value || plan.confidence < 0.6f
         CommandIntent.DOWNLOAD ->
             plan.requiresConfirmation || plan.params.lossless ||
                 !plan.params.playlistName.isNullOrBlank() || plan.confidence < 0.6f
@@ -131,8 +134,10 @@ class CommandEngine(
     ): CommandPreparationOutcome = when (plan.intent) {
         CommandIntent.CREATE_PLAYLIST -> prepareCreatePlaylist(plan, onProgress)
         CommandIntent.MIX -> prepareMix(plan, onProgress)
-        CommandIntent.BIN_TRACK -> prepareBin(plan, onProgress)
+        CommandIntent.BIN_TRACK, CommandIntent.DELETE_TRACK ->
+            prepareBin(plan, onProgress)
         CommandIntent.DOWNLOAD -> prepareDownload(plan, onProgress)
+        CommandIntent.DELETE_PLAYLIST -> prepareDeletePlaylist(plan, onProgress)
         CommandIntent.UNKNOWN -> CommandPreparationOutcome.Failed(
             "I couldn't map that command. Try \"play Drake\" or \"make a 30-minute gym mix\"."
         )
@@ -178,6 +183,19 @@ class CommandEngine(
                 "Cancel the sleep timer?"
             }
             CommandIntent.CLEAR_QUEUE -> "Clear the playback queue?"
+            CommandIntent.OPEN_PLAYLIST -> "Open playlist ${plan.params.playlistName.orEmpty()}?"
+            CommandIntent.RENAME_PLAYLIST -> "Rename playlist " +
+                "\"${plan.params.playlistName.orEmpty()}\" to " +
+                "\"${plan.params.newName.orEmpty()}\"?"
+            CommandIntent.DELETE_PLAYLIST -> "Delete playlist " +
+                "\"${plan.params.playlistName.orEmpty()}\"?"
+            CommandIntent.ADD_TO_PLAYLIST -> "Add $target to playlist " +
+                "\"${plan.params.playlistName.orEmpty()}\"?"
+            CommandIntent.REMOVE_FROM_PLAYLIST -> "Remove $target from playlist " +
+                "\"${plan.params.playlistName.orEmpty()}\"?"
+            CommandIntent.ADD_TRACK -> "Add $target to your library?"
+            CommandIntent.EDIT_TRACK -> "Edit $target?"
+            CommandIntent.DELETE_TRACK -> "Delete $target?"
             CommandIntent.UNKNOWN -> "I couldn't map that command."
             else -> "Run ${plan.intent.name}?"
         }
@@ -201,8 +219,16 @@ class CommandEngine(
             when (plan.intent) {
                 CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX ->
                     executePlaylist(plan, preparation, onProgress)
-                CommandIntent.BIN_TRACK -> executeBin(plan, preparation, onProgress)
+                CommandIntent.BIN_TRACK, CommandIntent.DELETE_TRACK ->
+                    executeBin(plan, preparation, onProgress)
                 CommandIntent.DOWNLOAD -> executeDownload(plan, preparation, onProgress)
+                CommandIntent.OPEN_PLAYLIST -> executeOpenPlaylist(plan)
+                CommandIntent.RENAME_PLAYLIST -> executeRenamePlaylist(plan)
+                CommandIntent.DELETE_PLAYLIST -> executeDeletePlaylist(plan)
+                CommandIntent.ADD_TO_PLAYLIST -> executeAddToPlaylist(plan, onProgress)
+                CommandIntent.REMOVE_FROM_PLAYLIST -> executeRemoveFromPlaylist(plan)
+                CommandIntent.ADD_TRACK -> executeAddTrack(plan, onProgress)
+                CommandIntent.EDIT_TRACK -> executeEditTrack(plan)
                 CommandIntent.PLAY -> executePlay(plan, onProgress)
                 CommandIntent.QUEUE -> executeQueue(plan, onProgress)
                 CommandIntent.SEARCH -> executeSearch(plan)
@@ -285,16 +311,22 @@ class CommandEngine(
             }
             if (prepared.isEmpty()) {
                 return CommandPreparationOutcome.Failed(
-                    "I couldn't find top songs for $artistInput."
+                    "I couldn't find songs for $artistInput."
                 )
             }
+            val topSongs = Regex("(?i)\\btop\\s+(?:songs?|tracks?)\\b")
+                .containsMatchIn(params.rawCommand)
             val name = playlistName?.takeIf { it.isNotBlank() }
-                ?: "$resolvedArtist Top Songs"
+                ?: if (topSongs) "$resolvedArtist Top Songs" else "$resolvedArtist Playlist"
             return CommandPreparationOutcome.Ready(
                 CommandPreparation.Playlist(
                     playlistName = name.take(120),
                     tracks = prepared.take(want),
-                    summary = "Top songs by $resolvedArtist"
+                    summary = if (topSongs) {
+                        "Top songs by $resolvedArtist"
+                    } else {
+                        "Songs by $resolvedArtist"
+                    }
                 )
             )
         }
@@ -538,6 +570,14 @@ class CommandEngine(
         val added = playlistDao.countTracks(playlistId)
         val name = playlistDao.getById(playlistId)?.name ?: prepared.playlistName
         val createdIds = tracks.map { it.id }.filter { it !in preExistingIds }
+        val shouldPlay = plan.params.playAfterCreate ||
+            localParser.playsAfterCreate(plan.params.rawCommand)
+        if (shouldPlay) {
+            MusicPlayerController.playQueue(context, tracks, 0)
+            if (plan.params.shuffle) {
+                ensureShuffle()
+            }
+        }
         val undo: suspend () -> Unit = {
             repository.deletePlaylist(playlistId)
             if (createdIds.isNotEmpty()) {
@@ -545,11 +585,377 @@ class CommandEngine(
             }
         }
         return CommandOutcome(
-            message = "Created \"$name\" with $added tracks.",
+            message = if (shouldPlay) {
+                "Created \"$name\" with $added tracks and started playing."
+            } else {
+                "Created \"$name\" with $added tracks."
+            },
             openPlaylistId = playlistId,
             openPlaylistAutomatically = true,
             undo = undo
         )
+    }
+
+    // endregion
+
+    // region playlist / song CRUD
+
+    private suspend fun prepareDeletePlaylist(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        if (name.isEmpty()) {
+            return CommandPreparationOutcome.Failed("Which playlist should I delete?")
+        }
+        onProgress("Finding playlist \"$name\"…")
+        val playlist = findPlaylistByName(name)
+            ?: return CommandPreparationOutcome.Failed("I couldn't find the playlist \"$name\".")
+        val count = playlistDao.getTracks(playlist.id).size
+        return CommandPreparationOutcome.Ready(
+            CommandPreparation.Summary(
+                "Delete playlist \"${playlist.name}\" with $count tracks?"
+            )
+        )
+    }
+
+    private suspend fun executeOpenPlaylist(plan: CommandPlan): CommandOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        val playlist = playlistNamed(name)
+            ?: return CommandOutcome("I couldn't find the playlist \"$name\".")
+        return CommandOutcome(
+            message = "Opening playlist \"${playlist.name}\".",
+            openPlaylistId = playlist.id,
+            openPlaylistAutomatically = true
+        )
+    }
+
+    private suspend fun executeRenamePlaylist(plan: CommandPlan): CommandOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        val newName = plan.params.newName?.trim().orEmpty()
+        val playlist = playlistNamed(name)
+            ?: return CommandOutcome("I couldn't find the playlist \"$name\".")
+        if (newName.isEmpty()) {
+            return CommandOutcome("What should I rename \"${playlist.name}\" to?")
+        }
+        if (playlist.name == newName) {
+            return CommandOutcome("That playlist is already named \"$newName\".")
+        }
+        repository.renamePlaylist(playlist.id, newName)
+        val undo: suspend () -> Unit = {
+            repository.renamePlaylist(playlist.id, playlist.name)
+        }
+        return CommandOutcome(
+            message = "Renamed playlist \"${playlist.name}\" to \"$newName\".",
+            undo = undo
+        )
+    }
+
+    private suspend fun executeDeletePlaylist(plan: CommandPlan): CommandOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        val playlist = playlistNamed(name)
+            ?: return CommandOutcome("I couldn't find the playlist \"$name\".")
+        val trackIds = playlistDao.getTracks(playlist.id).map { it.id }
+        val playlistName = playlist.name
+        repository.deletePlaylist(playlist.id)
+        val undo: suspend () -> Unit = {
+            val newId = repository.createPlaylist(playlistName)
+            val existing = repository.getTracks(trackIds).map { it.id }
+            if (existing.isNotEmpty()) {
+                repository.addAllToPlaylist(newId, existing)
+            }
+        }
+        return CommandOutcome(
+            message = "Deleted playlist \"$playlistName\".",
+            undo = undo
+        )
+    }
+
+    private data class CrudTrackSelection(
+        val tracks: List<TrackEntity>,
+        val createdIds: Set<Long>
+    )
+
+    private suspend fun selectCrudTracks(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit,
+        defaultLimit: Int = 1
+    ): CrudTrackSelection? {
+        val params = plan.params
+        val limit = params.trackCount.takeIf { it > 0 }
+            ?.coerceIn(1, MAX_CRUD_TRACKS) ?: defaultLimit
+        val current = currentTrack()
+        val candidates = if (isCurrentOnly(params) && current != null) {
+            listOf(current.toPlaybackCandidate())
+        } else {
+            resolvePlaybackCandidates(plan, onProgress)
+        }
+        if (candidates.isEmpty()) {
+            return null
+        }
+        val selected = candidates.take(limit)
+        val preExistingIds = HashSet<Long>()
+        selected.forEach { candidate ->
+            val existing = candidate.track
+                ?: candidate.song?.let { repository.findStreamTrack(it.serviceId, it.url) }
+            if (existing != null) {
+                preExistingIds += existing.id
+            }
+        }
+        val tracks = materializeCandidates(selected)
+        if (tracks.isEmpty()) {
+            return null
+        }
+        return CrudTrackSelection(
+            tracks = tracks,
+            createdIds = tracks.map { it.id }.filter { it !in preExistingIds }.toSet()
+        )
+    }
+
+    private suspend fun executeAddToPlaylist(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        val playlist = playlistNamed(name)
+            ?: return CommandOutcome("I couldn't find the playlist \"$name\".")
+        val selection = selectCrudTracks(plan, onProgress)
+            ?: return missingPlaybackOutcome(plan)
+        val existingIds = playlistDao.getTracks(playlist.id).mapTo(HashSet()) { it.id }
+        val toAdd = selection.tracks.filter { it.id !in existingIds }
+        if (toAdd.isEmpty()) {
+            return CommandOutcome("Those tracks are already in \"${playlist.name}\".")
+        }
+        repository.addAllToPlaylist(playlist.id, toAdd.map { it.id })
+        val createdIds = toAdd.map { it.id }.filter { it in selection.createdIds }
+        val undo: suspend () -> Unit = {
+            toAdd.forEach { repository.removeFromPlaylist(playlist.id, it.id) }
+            if (createdIds.isNotEmpty()) {
+                repository.deleteTracks(repository.getTracks(createdIds))
+            }
+        }
+        val message = if (toAdd.size == 1) {
+            "Added \"${toAdd.first().title}\" to \"${playlist.name}\"."
+        } else {
+            "Added ${toAdd.size} tracks to \"${playlist.name}\"."
+        }
+        return CommandOutcome(
+            message = message,
+            openPlaylistId = playlist.id,
+            undo = undo
+        )
+    }
+
+    private suspend fun executeRemoveFromPlaylist(plan: CommandPlan): CommandOutcome {
+        val name = plan.params.playlistName?.trim().orEmpty()
+        val playlist = playlistNamed(name)
+            ?: return CommandOutcome("I couldn't find the playlist \"$name\".")
+        val pool = playlistDao.getTracks(playlist.id)
+        val current = currentTrack()
+        val matches = if (
+            isCurrentOnly(plan.params) &&
+            current != null &&
+            pool.any { it.id == current.id }
+        ) {
+            listOf(current)
+        } else {
+            matchTracksInPool(plan, pool)
+        }
+        val limit = plan.params.trackCount.takeIf { it > 0 }
+            ?.coerceIn(1, MAX_CRUD_TRACKS) ?: 1
+        val toRemove = matches.take(limit)
+        if (toRemove.isEmpty()) {
+            return CommandOutcome(
+                "I couldn't find that track in \"${playlist.name}\"."
+            )
+        }
+        toRemove.forEach { repository.removeFromPlaylist(playlist.id, it.id) }
+        val undo: suspend () -> Unit = {
+            repository.addAllToPlaylist(playlist.id, toRemove.map { it.id })
+        }
+        val message = if (toRemove.size == 1) {
+            "Removed \"${toRemove.first().title}\" from \"${playlist.name}\"."
+        } else {
+            "Removed ${toRemove.size} tracks from \"${playlist.name}\"."
+        }
+        return CommandOutcome(
+            message = message,
+            openPlaylistId = playlist.id,
+            undo = undo
+        )
+    }
+
+    private suspend fun executeAddTrack(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val playlistName = plan.params.playlistName?.takeIf { it.isNotBlank() }
+        val playlist = if (playlistName != null) {
+            playlistNamed(playlistName)
+                ?: return CommandOutcome("I couldn't find the playlist \"$playlistName\".")
+        } else {
+            null
+        }
+        val selection = selectCrudTracks(plan, onProgress)
+            ?: return missingPlaybackOutcome(plan)
+        val createdIds = selection.createdIds
+        if (playlist != null) {
+            val existingIds = playlistDao.getTracks(playlist.id).mapTo(HashSet()) { it.id }
+            val toAdd = selection.tracks.filter { it.id !in existingIds }
+            if (toAdd.isNotEmpty()) {
+                repository.addAllToPlaylist(playlist.id, toAdd.map { it.id })
+            }
+            val createdAdded = toAdd.map { it.id }.filter { it in createdIds }
+            if (toAdd.isEmpty() && createdIds.isEmpty()) {
+                return CommandOutcome(
+                    "Those tracks are already in your library and \"${playlist.name}\"."
+                )
+            }
+            val undo: suspend () -> Unit = {
+                toAdd.forEach { repository.removeFromPlaylist(playlist.id, it.id) }
+                if (createdAdded.isNotEmpty()) {
+                    repository.deleteTracks(repository.getTracks(createdAdded))
+                }
+            }
+            val message = when {
+                toAdd.isEmpty() -> "That track is already in \"${playlist.name}\"."
+                createdAdded.isNotEmpty() && toAdd.size == 1 ->
+                    "Added \"${toAdd.first().title}\" to your library and \"${playlist.name}\"."
+                else -> "Added ${toAdd.size} tracks to \"${playlist.name}\"."
+            }
+            return CommandOutcome(
+                message = message,
+                openPlaylistId = playlist.id,
+                undo = undo
+            )
+        }
+        if (createdIds.isEmpty()) {
+            val titles = selection.tracks.joinToString(", ") { "\"${it.title}\"" }
+            return CommandOutcome("Already in your library: $titles.")
+        }
+        val createdList = createdIds.toList()
+        val undo: suspend () -> Unit = {
+            repository.deleteTracks(repository.getTracks(createdList))
+        }
+        val message = if (createdList.size == 1) {
+            "Added \"${selection.tracks.first().title}\" to your library."
+        } else {
+            "Added ${createdList.size} tracks to your library."
+        }
+        return CommandOutcome(message = message, undo = undo)
+    }
+
+    private suspend fun executeEditTrack(plan: CommandPlan): CommandOutcome {
+        val params = plan.params
+        val track = if (isCurrentOnly(params)) {
+            currentTrack()
+        } else {
+            findLibraryMatches(plan).firstOrNull()
+        } ?: return CommandOutcome("I couldn't find that song in your library.")
+        val oldGenres = genreDao.namesForTrack(track.id)
+        var updated = track
+        val changed = ArrayList<String>()
+        val newTitle = params.newTitle?.trim()?.takeIf { it.isNotEmpty() }
+        if (newTitle != null && newTitle != updated.title) {
+            updated = updated.copy(
+                title = newTitle,
+                rawTitle = newTitle,
+                cleanTitle = newTitle
+            )
+            changed += "title"
+        }
+        val newArtist = params.newArtist?.trim()?.takeIf { it.isNotEmpty() }
+        if (newArtist != null && newArtist != updated.artist) {
+            updated = updated.copy(
+                artist = newArtist,
+                primaryArtistName = newArtist,
+                uploaderOrLabel = null
+            )
+            changed += "artist"
+        }
+        val newAlbum = params.newAlbum?.trim()
+        if (newAlbum != null && newAlbum != updated.album) {
+            updated = updated.copy(album = newAlbum)
+            changed += "album"
+        }
+        if (params.newVersionTags.isNotEmpty()) {
+            val normalized = DiscoveryVersionTags.normalize(params.newVersionTags)
+            val json = VersionTagJson.encode(normalized.toList())
+            if (json != updated.versionTagsJson) {
+                updated = updated.copy(versionTagsJson = json)
+                changed += "version tags"
+            }
+        }
+        if (changed.isNotEmpty()) {
+            updated = updated.copy(
+                metadataSource = MetadataSource.MANUAL,
+                needsEnrichment = false,
+                needsReview = false,
+                metadataConfidence = 1f
+            )
+        }
+        val newGenre = params.newGenre?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+            DeepSeekTaxonomy.canonicalGenre(value) ?: value
+        }
+        val favorite = params.newFavorite
+        val favoriteChanged = favorite != null && favorite != track.isFavorite
+        if (updated == track && newGenre == null && !favoriteChanged) {
+            return CommandOutcome("No changes were needed for \"${track.title}\".")
+        }
+        if (updated != track) {
+            repository.updateTrack(updated)
+        }
+        if (newGenre != null) {
+            repository.setManualGenres(track.id, listOf(newGenre))
+            changed += "genre"
+        }
+        if (favoriteChanged) {
+            repository.setFavorite(track.id, favorite!!)
+            changed += "favorite"
+        }
+        val undo: suspend () -> Unit = {
+            if (updated != track) {
+                repository.updateTrack(track)
+            }
+            if (newGenre != null) {
+                repository.setManualGenres(track.id, oldGenres)
+            }
+            if (favoriteChanged) {
+                repository.setFavorite(track.id, track.isFavorite)
+            }
+        }
+        val summary = if (changed.isEmpty()) "metadata" else changed.joinToString(", ")
+        return CommandOutcome(
+            message = "Updated \"${track.title}\" ($summary).",
+            undo = undo
+        )
+    }
+
+    private suspend fun playlistNamed(name: String?): PlaylistEntity? {
+        val clean = name?.trim().orEmpty()
+        return if (clean.isEmpty()) null else findPlaylistByName(clean)
+    }
+
+    private fun matchTracksInPool(
+        plan: CommandPlan,
+        pool: List<TrackEntity>
+    ): List<TrackEntity> {
+        val params = plan.params
+        val requested = DiscoveryVersionTags.normalize(params.versionTags)
+        val excluded = expandTags(params.excludeVersionTags)
+        return pool.asSequence()
+            .filter { trackAllowed(it, requested, excluded) }
+            .map { it to libraryScore(it, params) }
+            .filter { it.second >= LIBRARY_MATCH_THRESHOLD }
+            .sortedWith(
+                compareByDescending<Pair<TrackEntity, Double>> { it.second }
+                    .thenByDescending { it.first.playCount }
+                    .thenByDescending { it.first.lastPlayedAt }
+                    .thenBy { it.first.title.lowercase(Locale.ROOT) }
+            )
+            .map { it.first }
+            .distinctBy { it.id }
+            .toList()
     }
 
     // endregion
@@ -880,9 +1286,13 @@ class CommandEngine(
     }
 
     private fun missingPlaybackOutcome(plan: CommandPlan): CommandOutcome {
+        val target = targetLabel(plan.params)
+        if (target.isBlank()) {
+            return CommandOutcome("Nothing is playing right now.")
+        }
         val query = searchQueryFor(plan)
         return CommandOutcome(
-            message = "I couldn't find \"${targetLabel(plan.params)}\". Try searching for it.",
+            message = "I couldn't find \"$target\". Try searching for it.",
             openSearchQuery = query.ifBlank { null },
             openSearchServiceId = plan.params.source?.let { serviceIdForSource(it) }
         )
@@ -1203,7 +1613,9 @@ class CommandEngine(
             return emptyList()
         }
         val out = ArrayList<CommandSong>()
+        val loose = ArrayList<CommandSong>()
         val seen = HashSet<String>()
+        val looseSeen = HashSet<String>()
         val tagSuffix = requested.joinToString(" ")
             .takeIf { it.isNotBlank() }
             ?.let { " $it" }
@@ -1212,8 +1624,9 @@ class CommandEngine(
             ?.let { " $it" }
             .orEmpty()
         val queries = listOf(
-            "$artist top songs$tagSuffix$eraSuffix",
-            "$artist$tagSuffix$eraSuffix"
+            "$artist official audio$tagSuffix$eraSuffix",
+            "$artist$tagSuffix$eraSuffix",
+            "$artist - Topic$tagSuffix$eraSuffix"
         )
         for (query in queries) {
             if (out.size >= limit) {
@@ -1230,16 +1643,25 @@ class CommandEngine(
                 }
                 val uploader = item.uploaderName.orEmpty()
                 val title = item.name.orEmpty()
-                if (!DiscoveryMatch.artistCompatible(artist, uploader, title)) {
-                    continue
-                }
+                val duration = item.duration
                 val song = item.toCommandSong(serviceId)
-                if (seen.add(song.url)) {
-                    out += song
+                if (CommandArtistMatcher.isArtistSong(artist, title, uploader, duration)) {
+                    if (seen.add(song.url)) {
+                        out += song
+                    }
+                } else if (
+                    loose.size < limit &&
+                    CommandArtistMatcher.isLooseArtistSong(artist, title, uploader, duration) &&
+                    looseSeen.add(song.url)
+                ) {
+                    loose += song
                 }
             }
         }
-        return out
+        if (out.isNotEmpty()) {
+            return out.take(limit)
+        }
+        return loose.take(limit)
     }
 
     private suspend fun searchSongsForQuery(
@@ -1753,6 +2175,9 @@ class CommandEngine(
         return scores.maxOrNull() ?: 0.0
     }
 
+    private fun compactArtist(value: String): String =
+        MetadataNormalizer.normalizeTitle(value).replace(" ", "")
+
     private suspend fun artistLibraryTracks(
         artist: String,
         requested: Set<String>,
@@ -1760,8 +2185,17 @@ class CommandEngine(
     ): List<TrackEntity> = trackDao.getAll().asSequence()
         .filter { trackAllowed(it, requested, excluded) }
         .map { track ->
-            val sim = DiscoveryMatch.artistSimilarity(artist, artistOf(track), track.title)
-            track to sim
+            val tokenSim = DiscoveryMatch.artistSimilarity(artist, artistOf(track), track.title)
+            val fuzzySim = if (
+                compactArtist(artist).length >= 4 &&
+                compactArtist(artistOf(track)).length >= 4
+            ) {
+                CommandArtistMatcher.compactNameSimilarity(artist, artistOf(track))
+            } else {
+                0.0
+            }
+            val fuzzyScore = if (fuzzySim >= ARTIST_FUZZY_THRESHOLD) fuzzySim else 0.0
+            track to maxOf(tokenSim, fuzzyScore)
         }
         .filter { it.second >= ARTIST_MATCH_THRESHOLD }
         .sortedWith(
@@ -2006,10 +2440,12 @@ class CommandEngine(
         const val MAX_MIX_TRACKS = 60
         const val MAX_PLAY_QUEUE_TRACKS = 40
         const val MAX_EXTERNAL_PLAY_TRACKS = 8
+        const val MAX_CRUD_TRACKS = 50
         const val MAX_RADIO_TRACKS = 25
         const val DEFAULT_ARTIST_TOP_COUNT = 20
         const val LIBRARY_MATCH_THRESHOLD = 0.55
         const val DISCOVERY_PLAY_THRESHOLD = 0.5
         const val ARTIST_MATCH_THRESHOLD = 0.55
+        const val ARTIST_FUZZY_THRESHOLD = 0.65
     }
 }

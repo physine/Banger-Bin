@@ -30,7 +30,15 @@ class CommandPlanJsonTest {
                 repeatMode = "ONE",
                 volumePercent = 40,
                 album = "Views",
-                era = "2016"
+                era = "2016",
+                playAfterCreate = true,
+                newName = "Cardio",
+                newTitle = "New Title",
+                newArtist = "New Artist",
+                newAlbum = "New Album",
+                newGenre = "Hip-Hop",
+                newVersionTags = listOf("Live"),
+                newFavorite = true
             ),
             requiresConfirmation = true,
             confidence = 0.72f
@@ -50,6 +58,11 @@ class CommandPlanJsonTest {
         assertNull(CommandPlanJson.decode(CommandPlanJson.encode(pause), aiOnly = true))
         val play = CommandPlan(intent = CommandIntent.PLAY, params = CommandParams(query = "drake"))
         assertNotNull(CommandPlanJson.decode(CommandPlanJson.encode(play), aiOnly = true))
+        val deletePlaylist = CommandPlan(
+            intent = CommandIntent.DELETE_PLAYLIST,
+            params = CommandParams(playlistName = "Gym")
+        )
+        assertNotNull(CommandPlanJson.decode(CommandPlanJson.encode(deletePlaylist), aiOnly = true))
     }
 
     @Test

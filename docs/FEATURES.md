@@ -277,20 +277,26 @@ speech button, recent commands, example chips and a settings gear.
 
 - **Offline fast path** (`CommandLocalParser`): play/pause/resume/next/previous/stop, volume/mute,
   sleep timer set/cancel, shuffle/repeat, `play …`, `play album …`, `search …`, `play next …`,
-  `add … to queue`, `clear the queue`, `bin this`, `download this`, like/unlike, common
-  `create playlist …` phrasings, `make a … mix, no slowed`, library filters, tag edits and
-  `radio from this song`. It needs no network or API key.
+  `add … to queue`, `clear the queue`, `bin this`/`delete this song`, `download this`,
+  like/unlike, common `create playlist …` phrasings, `open`/`rename`/`delete playlist …`,
+  `add … to playlist …`, `remove … from playlist …`, `add … to my library`,
+  `rename/change title|artist|album|genre …`, `make a … mix, no slowed`, library filters, tag
+  edits and `radio from this song`. It needs no network or API key.
 - **DeepSeek planner**: commands the fast path cannot express go to the configured DeepSeek model.
   Only the command text and minimal context (current title/artist, source names, canonical genres
   and an empty plugin list) are sent. The model must return strict JSON with an allowlisted intent,
   canonical genre/version vocabularies and confidence; invalid plans are rejected. The planner
   respects the DeepSeek monthly token cap and records usage. Without a key or with the parser
-  disabled, the sheet shows that the command needs the AI parser.
-- **Confirmation**: create-playlist, mix, bin and lossless/batch download actions show a preview
-  with the resolved track count or target before running. The sheet displays progress (“Searching
-  Mallgrab…”, “Creating …”) and can be cancelled. A settings toggle controls confirmation for
-  destructive bin actions; clearing the queue always previews, and large playlist/mix actions
-  always preview.
+  disabled, the sheet shows that the command needs the AI parser. The extended schema covers
+  arbitrary artist playlists, create-and-play, playlist CRUD and song CRUD, so phrasing that the
+  local fast path does not recognize is still mapped to a validated operation rather than only
+  generic search.
+- **Confirmation**: create-playlist, mix, bin/delete-track, delete-playlist and lossless/batch
+  download actions show a preview with the resolved track count or target before running. The
+  sheet displays progress (“Searching Mallgrab…”, “Creating …”) and can be cancelled. A settings
+  toggle controls confirmation for destructive song/playlist/queue actions; clearing the queue
+  always previews, and large playlist/mix actions always preview. Rename, add/remove-from-playlist
+  and edit-metadata actions support Undo.
 - **Resolution**: Room is searched with normalized/fuzzy title, artist and version tags; the
   search then falls back to the selected extractor source. Requested version tags must match
   exactly, excluded tags are never added, and untagged variants are not silently accepted.
@@ -301,9 +307,21 @@ speech button, recent commands, example chips and a settings gear.
   adds existing Track IDs (no duplicate AudioFiles). Playlist creation opens the playlist and shows
   an Undo snackbar action; MIX combines local library tracks with the cached discovery feed and
   honors duration, track count, mood/genre preference, excluded version tags and no-repeat.
-  CREATE_PLAYLIST accepts artist top songs, genre, year/decade (`2016`, `90s`, `2010s`), liked,
-  most-played, recently-added, current-queue and radio sources; year/decade filtering uses track
-  years from local metadata.
+  CREATE_PLAYLIST accepts **any artist** (resolved through the local library and then the
+  extractor; default 20 songs, named `"<Artist> Playlist"` or `"<Artist> Top Songs"` when the
+  request says top songs). Artist search prefers official/Topic channels and filters out
+  compilations, top-N videos, long mixes and full albums before creating the playlist; locally
+  known artists are fuzzy-matched so small voice-transcription errors can still resolve. It also
+  accepts genre, year/decade (`2016`, `90s`, `2010s`), liked, most-played, recently-added,
+  current-queue and radio sources; year/decade filtering uses track years from local metadata.
+  Saying “… and start playing it” creates the playlist **and** starts playback in one command.
+- **Playlist CRUD**: open/show, rename, delete (with Undo recreating the playlist and its tracks),
+  add song(s), and remove song(s). `ADD_TRACK` adds a song from local/extractor search to the
+  library and can optionally also add it to a playlist. Removing the playing song still follows
+  the normal live-queue rules.
+- **Song CRUD**: add a song from search, edit title/artist/album/genre/version tags/favorite,
+  and delete (bin) a song. Edits and deletions show previews when confirmation is enabled or the
+  AI is unsure; supported changes and Undo restore the previous metadata.
 - **Downloads and binning**: `download this` reuses the normal WorkManager/path-template pipeline;
   `download the flac` / lossless upgrade checks the library and searches Bandcamp for a matching
   lossless source. `bin this and download the flac` confirms, removes the track from the library,

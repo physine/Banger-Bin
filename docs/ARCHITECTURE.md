@@ -157,13 +157,15 @@ hidden-artist filtering.
 
 The command package (`music/commands`) is a deterministic hybrid parser. `CommandLocalParser`
 handles offline fast-path phrases (playback controls, volume/mute, sleep timer, shuffle/repeat,
-play/search/queue, bin/download, like, common playlist/mix requests, library filters, tags and
-radio). Unmatched commands go to `CommandAiPlanner`, which sends only the command text and
-minimal context (current title/artist, available source names, canonical genre whitelist and the
-empty installed-plugin list) to the configured DeepSeek model and accepts only allowlisted intents
-from the strict `CommandPlan` schema. Plans are validated, canonicalized and cached in the history
-row as JSON; only the existing DeepSeek key is used, and the planner respects the monthly token
-cap and reports its usage.
+play/search/queue, bin/delete, like, playlist/song CRUD wording, common playlist/mix requests,
+library filters, tags and radio). Unmatched commands go to `CommandAiPlanner`, which sends only
+the command text and minimal context (current title/artist, available source names, canonical
+genre whitelist and the empty installed-plugin list) to the configured DeepSeek model and accepts
+only allowlisted intents from the strict `CommandPlan` schema. The schema now includes dynamic
+artist playlists, compound create-and-play (`playAfterCreate`), OPEN/RENAME/DELETE_PLAYLIST,
+ADD/REMOVE playlist membership, ADD_TRACK, EDIT_TRACK and DELETE_TRACK. Plans are validated,
+canonicalized and cached in the history row as JSON; only the existing DeepSeek key is used, and
+the planner respects the monthly token cap and reports its usage.
 
 `CommandViewModel` parses/prepares/executes on a cancelable coroutine, shows progress while
 searching/resolving, and holds a preview for destructive or large actions. It also holds a
@@ -175,8 +177,20 @@ before Room matches, extractor searches resolve external ideas, playlist/mix pre
 deduplicated `PreparedTrack` lists (remote candidates become Room tracks only on Confirm), and
 scripted bin/download operations use the normal download worker and path templates. Version-tag
 exclusion and exact requested-version matching prevent slowed/live/remix variants from being
-auto-added. Playlists reference existing Track IDs only; Undo deletes the created playlist.
-`MusicPlayerController.addToQueue` adds an `ACTION_ADD_QUEUE` service path for QUEUE commands.
+auto-added. Playlists reference existing Track IDs only; Undo deletes the created playlist and
+removes newly created remote rows. CRUD executors edit the same Room rows used by the library:
+playlist rename/delete recreate/restore memberships on Undo, add/remove membership uses
+`MusicRepository.addAllToPlaylist`/`removeFromPlaylist`, ADD_TRACK inserts through
+`ensureStreamTrack`, and EDIT_TRACK updates title/artist/album/provenance, manual genres, version
+tags and favorite with Undo restoring the prior track. CREATE_PLAYLIST with an artist resolves
+that artist through the local library and then the extractor for any name; local library artist
+names are also compared with a compact Levenshtein score so small voice-transcription errors can
+resolve to the stored artist. `CommandArtistMatcher` prefers official/Topic uploaders, rejects
+compilation/top-N/mix titles and long uploads, and only falls back to title-based matching when no
+strict results exist. `playAfterCreate` starts the materialized playlist immediately after
+creation and auto-open.
+`MusicPlayerController.addToQueue` adds an `ACTION_ADD_QUEUE` service path for QUEUE commands;
+`removeTracksFromQueue` powers bin/clear-queue queue cleanup.
 
 The bottom sheet (`ui/components/CommandSheet.kt`) is reachable from Home/Library mic buttons and
 the mini-player long-press. It owns speech UI and requests `RECORD_AUDIO`; `CommandVoiceRecognizer`

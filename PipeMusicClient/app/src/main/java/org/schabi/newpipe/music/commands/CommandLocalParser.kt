@@ -27,8 +27,10 @@ class CommandLocalParser {
             ?: parseLike(lower, original)
             ?: parseBinOrDownload(normalized, lower, original)
             ?: parseRadio(normalized, lower, original)
+            ?: parsePlaylistCrud(normalized, lower, original)
             ?: parseFilterLibrary(lower, original)
             ?: parseTag(normalized, lower, original)
+            ?: parseSongCrud(normalized, lower, original)
             ?: parseCreatePlaylist(normalized, lower, original)
             ?: parseMix(normalized, lower, original)
             ?: parseQueue(normalized, lower, original)
@@ -47,6 +49,9 @@ class CommandLocalParser {
 
     fun era(raw: String): String? =
         extractEra(normalize(raw).lowercase(Locale.ROOT))
+
+    fun playsAfterCreate(raw: String): Boolean =
+        parsePlayAfterCreate(normalize(raw)).second
 
     private fun parseSleepTimer(lower: String, raw: String): CommandPlan? {
         if (!lower.contains("sleep")) {
@@ -319,6 +324,251 @@ class CommandLocalParser {
         return null
     }
 
+    private fun parsePlaylistCrud(
+        normalized: String,
+        lower: String,
+        raw: String
+    ): CommandPlan? {
+        Regex("(?i)^(?:open|show|display|view)\\s+(?:my\\s+|the\\s+)?playlist\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val name = cleanTarget(match.groupValues[1])
+                if (name.isNotBlank()) {
+                    return plan(
+                        CommandIntent.OPEN_PLAYLIST,
+                        CommandParams(playlistName = name, rawCommand = raw),
+                        raw
+                    )
+                }
+            }
+        Regex(
+            "(?i)^(?:rename|change\\s+(?:the\\s+)?name\\s+of)\\s+(?:the\\s+)?playlist\\s+" +
+                "(.+?)\\s+to\\s+(.+)$"
+        ).find(normalized)?.let { match ->
+            val name = cleanTarget(match.groupValues[1])
+            val newName = cleanTarget(match.groupValues[2])
+            if (name.isNotBlank() && newName.isNotBlank()) {
+                return plan(
+                    CommandIntent.RENAME_PLAYLIST,
+                    CommandParams(playlistName = name, newName = newName, rawCommand = raw),
+                    raw
+                )
+            }
+        }
+        Regex("(?i)^(?:delete|remove|destroy)\\s+(?:the\\s+)?playlist\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val name = cleanTarget(match.groupValues[1])
+                if (name.isNotBlank()) {
+                    return plan(
+                        CommandIntent.DELETE_PLAYLIST,
+                        CommandParams(playlistName = name, rawCommand = raw),
+                        raw
+                    )
+                }
+            }
+        Regex("(?i)^(?:add|put)\\s+(.+?)\\s+(?:to|into|on)\\s+(?:the\\s+)?playlist\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val trackQuery = cleanTrackQuery(match.groupValues[1])
+                val playlist = cleanTarget(match.groupValues[2])
+                if (trackQuery.isNotBlank() && playlist.isNotBlank() &&
+                    !isComplexCollectionTarget(trackQuery)
+                ) {
+                    return plan(
+                        CommandIntent.ADD_TO_PLAYLIST,
+                        CommandParams(
+                            playlistName = playlist,
+                            query = trackQuery,
+                            rawCommand = raw
+                        ),
+                        raw
+                    )
+                }
+            }
+        Regex("(?i)^(?:remove|take)\\s+(.+?)\\s+from\\s+(?:the\\s+)?playlist\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val trackQuery = cleanTrackQuery(match.groupValues[1])
+                val playlist = cleanTarget(match.groupValues[2])
+                if (trackQuery.isNotBlank() && playlist.isNotBlank() &&
+                    !isComplexCollectionTarget(trackQuery)
+                ) {
+                    return plan(
+                        CommandIntent.REMOVE_FROM_PLAYLIST,
+                        CommandParams(
+                            playlistName = playlist,
+                            query = trackQuery,
+                            rawCommand = raw
+                        ),
+                        raw
+                    )
+                }
+            }
+        return null
+    }
+
+    private fun parseSongCrud(
+        normalized: String,
+        lower: String,
+        raw: String
+    ): CommandPlan? {
+        Regex("(?i)^(?:add|import|put|save)\\s+(.+?)\\s+(?:to|into|in)\\s+(?:my\\s+)?library$")
+            .find(normalized)?.let { match ->
+                val target = cleanTrackQuery(match.groupValues[1])
+                if (target.isNotBlank() && !isComplexCollectionTarget(target)) {
+                    return plan(
+                        CommandIntent.ADD_TRACK,
+                        CommandParams(query = target, rawCommand = raw),
+                        raw
+                    )
+                }
+            }
+        Regex("(?i)^(?:delete|remove|erase)\\s+(?:this|current)(?:\\s+(?:song|track))?$")
+            .find(normalized)?.let {
+                return plan(
+                    CommandIntent.DELETE_TRACK,
+                    CommandParams(query = "current", rawCommand = raw),
+                    raw
+                )
+            }
+        Regex("(?i)^(?:delete|remove|erase)\\s+(?:the\\s+)?(?:song|track)\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val target = cleanTrackQuery(match.groupValues[1])
+                if (target.isNotBlank() && !isComplexCollectionTarget(target)) {
+                    return plan(
+                        CommandIntent.DELETE_TRACK,
+                        CommandParams(query = target, rawCommand = raw),
+                        raw
+                    )
+                }
+            }
+        Regex("(?i)^rename\\s+(?:the\\s+)?(?:song|track)\\s+(.+?)\\s+to\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                return editTrackPlan(
+                    target = match.groupValues[1],
+                    field = "title",
+                    value = match.groupValues[2],
+                    raw = raw
+                )
+            }
+        listOf("title", "artist", "album", "genre").forEach { field ->
+            val explicit = Regex(
+                "(?i)^(?:set|change|update|edit)\\s+(?:the\\s+)?$field\\s+(?:of|for)\\s+" +
+                    "(?:the\\s+)?(?:song|track)\\s+(.+?)\\s+to\\s+(.+)$"
+            ).find(normalized)
+            if (explicit != null) {
+                return editTrackPlan(
+                    target = explicit.groupValues[1],
+                    field = field,
+                    value = explicit.groupValues[2],
+                    raw = raw
+                )
+            }
+            val current = Regex(
+                "(?i)^(?:set|change|update|edit)\\s+(?:the\\s+)?$field\\s+(?:of|for)\\s+" +
+                    "(this|current)(?:\\s+(?:song|track))?\\s+to\\s+(.+)$"
+            ).find(normalized)
+            if (current != null) {
+                return editTrackPlan(
+                    target = current.groupValues[1],
+                    field = field,
+                    value = current.groupValues[2],
+                    raw = raw
+                )
+            }
+            val generic = Regex(
+                "(?i)^(?:set|change|update|edit)\\s+(?:the\\s+)?$field\\s+(?:of|for)\\s+" +
+                    "(.+?)\\s+to\\s+(.+)$"
+            ).find(normalized)
+            if (generic != null && !generic.groupValues[1].contains("playlist", true)) {
+                return editTrackPlan(
+                    target = generic.groupValues[1],
+                    field = field,
+                    value = generic.groupValues[2],
+                    raw = raw
+                )
+            }
+        }
+        Regex("(?i)^(?:like|favorite|favourite)\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val target = cleanTrackQuery(match.groupValues[1])
+                if (target.isNotBlank() && !isComplexCollectionTarget(target)) {
+                    return plan(
+                        CommandIntent.EDIT_TRACK,
+                        CommandParams(
+                            query = target,
+                            newFavorite = true,
+                            rawCommand = raw
+                        ),
+                        raw
+                    )
+                }
+            }
+        Regex("(?i)^(?:unlike|unfavorite|unfavourite)\\s+(.+)$")
+            .find(normalized)?.let { match ->
+                val target = cleanTrackQuery(match.groupValues[1])
+                if (target.isNotBlank() && !isComplexCollectionTarget(target)) {
+                    return plan(
+                        CommandIntent.EDIT_TRACK,
+                        CommandParams(
+                            query = target,
+                            newFavorite = false,
+                            rawCommand = raw
+                        ),
+                        raw
+                    )
+                }
+            }
+        return null
+    }
+
+    private fun editTrackPlan(
+        target: String,
+        field: String,
+        value: String,
+        raw: String
+    ): CommandPlan? {
+        val resolvedTarget = if (
+            Regex("(?i)^(?:this|current)(?:\\s+(?:song|track))?$").matches(target.trim())
+        ) {
+            "current"
+        } else {
+            cleanTrackQuery(target)
+        }
+        val newValue = cleanTarget(value).trim()
+        if (resolvedTarget.isBlank() || newValue.isBlank()) {
+            return null
+        }
+        val base = CommandParams(query = resolvedTarget, rawCommand = raw)
+        val params = when (field) {
+            "title" -> base.copy(newTitle = newValue)
+            "artist" -> base.copy(newArtist = newValue)
+            "album" -> base.copy(newAlbum = newValue)
+            "genre" -> base.copy(newGenre = newValue)
+            else -> base
+        }
+        return plan(CommandIntent.EDIT_TRACK, params, raw)
+    }
+
+    private fun cleanTrackQuery(value: String): String = cleanTarget(value)
+        .replace(Regex("(?i)^(?:the\\s+)?(?:song|track|tune)\\s+"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    private fun isComplexCollectionTarget(query: String): Boolean {
+        val lower = query.lowercase(Locale.ROOT)
+        return lower.startsWith("all ") ||
+            lower.startsWith("every ") ||
+            Regex("\\b(?:songs|tracks)\\s*$").containsMatchIn(lower) ||
+            Regex("\\b(?:songs?|tracks?)\\s+by\\b").containsMatchIn(lower)
+    }
+
+    private fun parsePlayAfterCreate(text: String): Pair<String, Boolean> {
+        val regex = Regex(
+            "(?i)\\s*(?:,|\\band\\b|\\bthen\\b)\\s*(?:start\\s+)?play(?:ing)?" +
+                "(?:\\s+(?:it|the\\s+playlist|the\\s+mix|them))?\\s*$"
+        )
+        val match = regex.find(text) ?: return text.trim() to false
+        return text.substring(0, match.range.first).trim() to true
+    }
+
     private fun parseCreatePlaylist(
         normalized: String,
         lower: String,
@@ -331,7 +581,7 @@ class CommandLocalParser {
             return null
         }
         val exclusions = extractExclusions(normalized)
-        val cleaned = exclusions.cleaned
+        val (cleaned, playAfterCreate) = parsePlayAfterCreate(exclusions.cleaned)
         val cleanedLower = cleaned.lowercase(Locale.ROOT)
         val era = extractEra(cleanedLower)
         val cleanedNoEra = removeEra(cleaned)
@@ -363,6 +613,7 @@ class CommandLocalParser {
                         excludeRepeats = exclusions.repeats,
                         source = source,
                         era = era,
+                        playAfterCreate = playAfterCreate,
                         rawCommand = raw
                     ),
                     raw,
@@ -403,6 +654,7 @@ class CommandLocalParser {
                 excludeRepeats = exclusions.repeats,
                 source = source,
                 era = era,
+                playAfterCreate = playAfterCreate,
                 rawCommand = raw
             ),
             raw,
@@ -422,12 +674,13 @@ class CommandLocalParser {
             return null
         }
         val exclusions = extractExclusions(normalized)
-        val exclusionsLower = exclusions.cleaned.lowercase(Locale.ROOT)
+        val (mixText, playAfterCreate) = parsePlayAfterCreate(exclusions.cleaned)
+        val exclusionsLower = mixText.lowercase(Locale.ROOT)
         val duration = extractDurationMinutes(exclusionsLower)
         val count = extractTrackCount(exclusionsLower)
         val mood = moodInText(exclusionsLower)
         val genre = genreInText(exclusionsLower)
-        val playlistName = extractPlaylistName(exclusions.cleaned)
+        val playlistName = extractPlaylistName(mixText)
         val source = extractSource(exclusionsLower)
         if (duration == null && count == null && mood == null && genre == null &&
             !Regex("(?i)\\bmix\\b").containsMatchIn(lower)
@@ -447,6 +700,7 @@ class CommandLocalParser {
                 excludeVersionTags = exclusions.tags,
                 excludeRepeats = exclusions.repeats,
                 source = source,
+                playAfterCreate = playAfterCreate,
                 rawCommand = raw
             ),
             raw,

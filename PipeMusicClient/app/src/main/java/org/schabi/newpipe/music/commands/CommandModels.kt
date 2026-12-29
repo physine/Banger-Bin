@@ -18,6 +18,14 @@ enum class CommandIntent(val aiAllowed: Boolean) {
     RADIO(true),
     SLEEP_TIMER(true),
     UNKNOWN(true),
+    OPEN_PLAYLIST(true),
+    RENAME_PLAYLIST(true),
+    DELETE_PLAYLIST(true),
+    ADD_TO_PLAYLIST(true),
+    REMOVE_FROM_PLAYLIST(true),
+    ADD_TRACK(true),
+    EDIT_TRACK(true),
+    DELETE_TRACK(true),
     // Local fast-path controls. These never come from the AI planner.
     PAUSE(false),
     RESUME(false),
@@ -64,7 +72,15 @@ data class CommandParams(
     val volumePercent: Int? = null,
     val lossless: Boolean = false,
     val album: String? = null,
-    val era: String? = null
+    val era: String? = null,
+    val playAfterCreate: Boolean = false,
+    val newName: String? = null,
+    val newTitle: String? = null,
+    val newArtist: String? = null,
+    val newAlbum: String? = null,
+    val newGenre: String? = null,
+    val newVersionTags: List<String> = emptyList(),
+    val newFavorite: Boolean? = null
 )
 
 data class CommandPlan(
@@ -216,6 +232,14 @@ object CommandPlanJson {
         .put("lossless", params.lossless)
         .put("album", params.album ?: JSONObject.NULL)
         .put("era", params.era ?: JSONObject.NULL)
+        .put("playAfterCreate", params.playAfterCreate)
+        .put("newName", params.newName ?: JSONObject.NULL)
+        .put("newTitle", params.newTitle ?: JSONObject.NULL)
+        .put("newArtist", params.newArtist ?: JSONObject.NULL)
+        .put("newAlbum", params.newAlbum ?: JSONObject.NULL)
+        .put("newGenre", params.newGenre ?: JSONObject.NULL)
+        .put("newVersionTags", JSONArray(params.newVersionTags))
+        .put("newFavorite", params.newFavorite ?: JSONObject.NULL)
 
     private fun decodeParams(json: JSONObject, fallbackRawCommand: String): CommandParams {
         val raw = json.optString("rawCommand", "").trim()
@@ -241,7 +265,15 @@ object CommandPlanJson {
             volumePercent = nullableInt(json, "volumePercent"),
             lossless = json.optBoolean("lossless", false),
             album = nullableString(json, "album"),
-            era = nullableString(json, "era")
+            era = nullableString(json, "era"),
+            playAfterCreate = json.optBoolean("playAfterCreate", false),
+            newName = nullableString(json, "newName"),
+            newTitle = nullableString(json, "newTitle"),
+            newArtist = nullableString(json, "newArtist"),
+            newAlbum = nullableString(json, "newAlbum"),
+            newGenre = nullableString(json, "newGenre"),
+            newVersionTags = stringList(json.optJSONArray("newVersionTags")),
+            newFavorite = nullableBoolean(json, "newFavorite")
         )
     }
 
@@ -258,6 +290,13 @@ object CommandPlanJson {
         }
         val value = json.optInt(key, -1)
         return value.takeIf { it >= 0 }
+    }
+
+    private fun nullableBoolean(json: JSONObject, key: String): Boolean? {
+        if (!json.has(key) || json.isNull(key)) {
+            return null
+        }
+        return json.optBoolean(key)
     }
 
     private fun stringList(array: JSONArray?): List<String> {

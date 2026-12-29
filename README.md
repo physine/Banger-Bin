@@ -84,9 +84,11 @@ English is the primary language of this repository. A Chinese companion document
   a bottom-sheet console with text, Android speech recognition, example chips and recent commands.
   An offline fast path handles playback/volume/sleep/like/bin/download/search and common
   playlist/mix phrasing; complex commands use the saved DeepSeek key to produce a strict,
-  allowlisted JSON plan. Destructive and large actions show a preview with track counts before
-  Confirm; playlists are deduplicated by Track ID and can be undone. Command history is stored in
-  Room; settings, including voice, AI parser and destructive-confirm toggles, live in the sheet.
+  allowlisted JSON plan. Commands can create a playlist for any artist, create-and-play it, and
+  perform playlist/song CRUD (open, rename, delete, add/remove, add from search, edit metadata,
+  delete). Destructive and large actions show a preview with track counts before Confirm;
+  playlists are deduplicated by Track ID and can be undone. Command history is stored in Room;
+  settings, including voice, AI parser and destructive-confirm toggles, live in the sheet.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,

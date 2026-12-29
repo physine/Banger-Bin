@@ -53,8 +53,10 @@ class CommandAiPlanner(
                     "object, no prose and no markdown. Use this exact schema:"
             )
             appendLine(
-                """{"intent":"CREATE_PLAYLIST|PLAY|QUEUE|SEARCH|BIN_TRACK|DOWNLOAD|MIX|""".trimEnd() +
-                    """FILTER_LIBRARY|TAG|RADIO|SLEEP_TIMER|UNKNOWN","params":{"""
+                """{"intent":"CREATE_PLAYLIST|PLAY|QUEUE|SEARCH|BIN_TRACK|DELETE_TRACK|""" +
+                    """DOWNLOAD|MIX|FILTER_LIBRARY|TAG|RADIO|SLEEP_TIMER|OPEN_PLAYLIST|""" +
+                    """RENAME_PLAYLIST|DELETE_PLAYLIST|ADD_TO_PLAYLIST|REMOVE_FROM_PLAYLIST|""" +
+                    """ADD_TRACK|EDIT_TRACK|UNKNOWN","params":{"""
             )
             appendLine(
                 """"playlistName":"string|null","artist":"string|null","title":"string|null","""
@@ -67,6 +69,15 @@ class CommandAiPlanner(
             )
             appendLine(
                 """"party|null","sort":"TOP|RECENT|LIKED|null","query":"string|null","""
+            )
+            appendLine(
+                """"newName":"string|null","newTitle":"string|null","newArtist":"string|null","""
+            )
+            appendLine(
+                """"newAlbum":"string|null","newGenre":"string|null","newVersionTags":["Live"],"""
+            )
+            appendLine(
+                """"newFavorite":true|null,"playAfterCreate":false,"""
             )
             appendLine(""""rawCommand":"the original command"},"requiresConfirmation":true,""")
             appendLine(""""confidence":0.0}""")
@@ -87,9 +98,23 @@ class CommandAiPlanner(
             appendLine("- confidence is 0..1; set UNKNOWN with confidence<0.6 when unsure.")
             appendLine("- The app resolves artist/title against the library and extractor. " +
                 "Use query for a free-text search request.")
-            appendLine("- CREATE_PLAYLIST for an artist's top songs: set artist and sort TOP; " +
-                "leave playlistName null unless the user named it. Default trackCount is 20.")
-            appendLine("- MIX: set mood, durationMinutes, trackCount and versionTags as requested.")
+            appendLine("- CREATE_PLAYLIST for any artist: set artist and sort TOP; leave " +
+                "playlistName null unless the user named it. Default trackCount is 20. Any artist " +
+                "name is valid; never invent songs. If the user says to play/start playing the " +
+                "playlist right after creating it, set playAfterCreate=true.")
+            appendLine("- MIX: set mood, durationMinutes, trackCount and versionTags as requested. " +
+                "Set playAfterCreate=true when the user also says to play it.")
+            appendLine("- OPEN_PLAYLIST: set playlistName. RENAME_PLAYLIST: set playlistName and " +
+                "newName. DELETE_PLAYLIST: set playlistName.")
+            appendLine("- ADD_TO_PLAYLIST / REMOVE_FROM_PLAYLIST: set playlistName and identify " +
+                "the track with query/artist/title; use trackCount only when the user asks for " +
+                "several songs. ADD_TRACK adds a song from search to the library; set " +
+                "playlistName too if it should also be added to a playlist.")
+            appendLine("- EDIT_TRACK: identify the existing song with query/artist/title, then set " +
+                "newTitle, newArtist, newAlbum, newGenre, newVersionTags and/or newFavorite to " +
+                "the requested values. DELETE_TRACK: identify the song like BIN_TRACK.")
+            appendLine("- For CREATE_PLAYLIST/MIX/ADD_TRACK/EDIT_TRACK, the app resolves and " +
+                "executes the operation; do not emit URLs, file paths, ids or raw SQL.")
             appendLine("- FILTER_LIBRARY: put the filter in query, for example 'lossless', " +
                 "'missing genre', 'liked', 'downloaded 7 days' or 'artists not played 90 days'.")
             appendLine("- BIN_TRACK: use query 'current' for the current track. If the user also " +
@@ -183,6 +208,10 @@ class CommandAiPlanner(
             DeepSeekTaxonomy.canonicalGenre(value) ?: value
         }
         val versionTags = DeepSeekTaxonomy.normalizeVersionTags(params.versionTags).tags
+        val newGenre = params.newGenre?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+            DeepSeekTaxonomy.canonicalGenre(value) ?: value
+        }
+        val newVersionTags = DeepSeekTaxonomy.normalizeVersionTags(params.newVersionTags).tags
         val exclusions = localParser.exclusionTags(raw)
             .plus(params.excludeVersionTags)
             .flatMap { tag ->
@@ -194,16 +223,50 @@ class CommandAiPlanner(
             .distinct()
         val lossless = params.lossless ||
             Regex("(?i)\\b(flac|lossless)\\b").containsMatchIn(raw)
+        val queryArtist = if (
+            decoded.intent == CommandIntent.CREATE_PLAYLIST &&
+            params.artist.isNullOrBlank() &&
+            !params.query.isNullOrBlank() &&
+            params.genre.isNullOrBlank() &&
+            params.mood.isNullOrBlank() &&
+            params.durationMinutes <= 0 &&
+            (params.era.isNullOrBlank() && localParser.era(raw) == null) &&
+            (sort == null || sort == "TOP") &&
+            Regex("(?i)\\bplaylist\\s+(?:of|from|with|for)\\b").containsMatchIn(raw) &&
+            params.query?.trim()?.let { query ->
+                query.equals("current queue", true).not() &&
+                    query.equals("radio", true).not() &&
+                    !query.startsWith("album ", ignoreCase = true) &&
+                    !Regex("(?i)^(?:\\d{4}|\\d{4}s|\\d0s)$").matches(query)
+            } == true
+        ) {
+            params.query?.trim()
+                ?.replace(Regex("(?i)\\s+(?:songs?|tracks?|music)$"), "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         val cleaned = decoded.copy(
             params = params.copy(
+                artist = params.artist?.takeIf { it.isNotBlank() } ?: queryArtist,
+                query = if (queryArtist != null) null else params.query,
+                sort = if (queryArtist != null) "TOP" else sort,
+                trackCount = if (queryArtist != null && params.trackCount <= 0) {
+                    20
+                } else {
+                    params.trackCount
+                },
                 source = source,
-                sort = sort,
                 mood = mood,
                 genre = genre,
                 versionTags = versionTags,
                 excludeVersionTags = exclusions,
                 excludeRepeats = params.excludeRepeats || localParser.excludesRepeats(raw),
                 lossless = lossless,
+                newGenre = newGenre,
+                newVersionTags = newVersionTags,
+                playAfterCreate = params.playAfterCreate || localParser.playsAfterCreate(raw),
                 rawCommand = raw
             )
         )

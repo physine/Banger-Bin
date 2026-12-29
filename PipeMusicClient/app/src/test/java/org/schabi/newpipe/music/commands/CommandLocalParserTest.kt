@@ -238,6 +238,87 @@ class CommandLocalParserTest {
     }
 
     @Test
+    fun `create playlist and start playing it`() {
+        val playlist = plan("create a playlist of Mallgrab's top songs and start playing it")
+        assertEquals(CommandIntent.CREATE_PLAYLIST, playlist.intent)
+        assertTrue(playlist.params.playAfterCreate)
+        assertEquals("Mallgrab", playlist.params.artist)
+
+        val mix = plan("make a 30-minute gym mix and play it")
+        assertEquals(CommandIntent.MIX, mix.intent)
+        assertTrue(mix.params.playAfterCreate)
+        assertEquals(30, mix.params.durationMinutes)
+        assertTrue(parser.playsAfterCreate("create a playlist of Frank Ocean and start playing it"))
+        assertEquals(false, parser.playsAfterCreate("create a playlist named Play It"))
+    }
+
+    @Test
+    fun `playlist crud phrases`() {
+        val open = plan("open playlist Gym")
+        assertEquals(CommandIntent.OPEN_PLAYLIST, open.intent)
+        assertEquals("Gym", open.params.playlistName)
+
+        val rename = plan("rename playlist Gym to Cardio")
+        assertEquals(CommandIntent.RENAME_PLAYLIST, rename.intent)
+        assertEquals("Gym", rename.params.playlistName)
+        assertEquals("Cardio", rename.params.newName)
+
+        val delete = plan("delete playlist Cardio")
+        assertEquals(CommandIntent.DELETE_PLAYLIST, delete.intent)
+        assertEquals("Cardio", delete.params.playlistName)
+
+        val add = plan("add Drake's Time Flies to playlist Gym")
+        assertEquals(CommandIntent.ADD_TO_PLAYLIST, add.intent)
+        assertEquals("Gym", add.params.playlistName)
+        assertEquals("Drake's Time Flies", add.params.query)
+
+        val remove = plan("remove Drake's Time Flies from playlist Gym")
+        assertEquals(CommandIntent.REMOVE_FROM_PLAYLIST, remove.intent)
+        assertEquals("Gym", remove.params.playlistName)
+        assertEquals("Drake's Time Flies", remove.params.query)
+
+        assertEquals(
+            null,
+            parser.parse("add all songs by Drake to playlist Gym")
+        )
+    }
+
+    @Test
+    fun `song crud phrases`() {
+        val add = plan("add Drake's Time Flies to my library")
+        assertEquals(CommandIntent.ADD_TRACK, add.intent)
+        assertEquals("Drake's Time Flies", add.params.query)
+
+        val delete = plan("delete this song")
+        assertEquals(CommandIntent.DELETE_TRACK, delete.intent)
+        assertEquals("current", delete.params.query)
+
+        val rename = plan("rename track Drake's Time Flies to New Name")
+        assertEquals(CommandIntent.EDIT_TRACK, rename.intent)
+        assertEquals("Drake's Time Flies", rename.params.query)
+        assertEquals("New Name", rename.params.newTitle)
+
+        val artist = plan("set artist of this song to Someone Else")
+        assertEquals(CommandIntent.EDIT_TRACK, artist.intent)
+        assertEquals("current", artist.params.query)
+        assertEquals("Someone Else", artist.params.newArtist)
+
+        val album = plan("set album of Drake's Time Flies to Views")
+        assertEquals(CommandIntent.EDIT_TRACK, album.intent)
+        assertEquals("Drake's Time Flies", album.params.query)
+        assertEquals("Views", album.params.newAlbum)
+
+        val genre = plan("set genre of Drake's Time Flies to Hip-Hop")
+        assertEquals(CommandIntent.EDIT_TRACK, genre.intent)
+        assertEquals("Drake's Time Flies", genre.params.query)
+        assertEquals("Hip-Hop", genre.params.newGenre)
+
+        val like = plan("like Drake's Time Flies")
+        assertEquals(CommandIntent.EDIT_TRACK, like.intent)
+        assertEquals(true, like.params.newFavorite)
+    }
+
+    @Test
     fun `unknown text is left for the ai planner`() {
         assertEquals(null, parser.parse("make my library feel like a rainy Tuesday"))
     }
