@@ -29,8 +29,10 @@ NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (personal app name)
 
 Banger Bin / this repository is **not affiliated with or endorsed by** the PipeMusic, PipePipe or
 NewPipe projects. The interface follows the general black/charcoal layout conventions of modern
-music apps and is not affiliated with or endorsed by Spotify. Upstream copyright notices and the
-GPL-3.0 license are preserved.
+music apps and is not affiliated with or endorsed by Spotify. The launcher icon is an original
+cat-with-a-bin mascot in the same black/green palette; it is not the Napster logo or artwork, and
+Banger Bin is not affiliated with Napster. Upstream copyright notices and the GPL-3.0 license are
+preserved.
 
 English is the primary language of this repository. A Chinese companion document is available at
 [README.zh-CN.md](README.zh-CN.md); when the two differ, the English version is authoritative.
@@ -45,6 +47,9 @@ English is the primary language of this repository. A Chinese companion document
 
 ### What changed in PipeMusic
 
+- A new launcher icon: an original white cat with green eyes wearing a tilted green bin on its
+  head, on a near-black background with a soft green glow. It is an adaptive icon with legacy and
+  monochrome variants.
 - A new single-activity Jetpack Compose interface: Home, Search, Your Library, Playlists and
   Profile, with a docked now-playing bar and a full-screen player. The shell is dark-first,
   edge-to-edge and Spotify-inspired: pure black/charcoal surfaces, platform pill shortcuts,
