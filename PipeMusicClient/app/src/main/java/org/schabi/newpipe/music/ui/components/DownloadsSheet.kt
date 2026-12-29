@@ -138,7 +138,12 @@ fun DownloadsSheet(
 
     if (confirmDeleteFailed && failedTracks.isNotEmpty()) {
         DeleteFailedDownloadsDialog(
-            failedCount = failedTracks.size,
+            title = stringResource(R.string.pm_downloads_delete_failed_title),
+            message = stringResource(
+                R.string.pm_downloads_delete_failed_message,
+                failedTracks.size
+            ),
+            confirmLabel = stringResource(R.string.pm_action_delete),
             onDismiss = { confirmDeleteFailed = false },
             onConfirm = {
                 confirmDeleteFailed = false

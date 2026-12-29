@@ -28,6 +28,7 @@
     <string name="pm_action_previous">Previous track</string>
     <string name="pm_action_favorite">Add to favorites</string>
     <string name="pm_action_unfavorite">Remove from favorites</string>
+    <string name="pm_action_remove">Remove</string>
     <string name="pm_action_remove_from_playlist">Remove from playlist</string>
     <string name="pm_action_move_up">Move up</string>
     <string name="pm_action_move_down">Move down</string>
@@ -271,6 +272,8 @@
     <string name="pm_downloads_delete_failed">Delete all</string>
     <string name="pm_downloads_delete_failed_title">Delete failed downloads?</string>
     <string name="pm_downloads_delete_failed_message">The failed downloads of %1$d songs will be removed from the download list. The songs stay in your library and playlists and can be downloaded again.</string>
+    <string name="pm_playlist_remove_failed_title">Remove failed songs?</string>
+    <string name="pm_playlist_remove_failed_message">The %1$d songs with failed downloads will be removed from this playlist. They stay in your library and can be added again.</string>
     <string name="pm_downloads_empty_title">No downloads</string>
     <string name="pm_downloads_empty_desc">Tap the download button on a song to see its progress here</string>
     <string name="pm_download_status_queued">Waiting to download</string>
