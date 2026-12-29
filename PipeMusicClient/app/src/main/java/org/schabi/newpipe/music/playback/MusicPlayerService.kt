@@ -101,7 +101,7 @@ class MusicPlayerService : Service(), Player.Listener {
             addListener(this@MusicPlayerService)
         }
 
-        session = MediaSessionCompat(this, "PipeMusic").apply {
+        session = MediaSessionCompat(this, "Banger Bin").apply {
             setFlags(
                 MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
                     MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
@@ -670,7 +670,7 @@ class MusicPlayerService : Service(), Player.Listener {
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_note)
-            .setContentTitle(track?.title ?: "PipeMusic")
+            .setContentTitle(track?.title ?: getString(R.string.app_name))
             .setContentText(track?.artist ?: getString(R.string.pm_ready_to_play))
             .setContentIntent(contentPendingIntent())
             .setDeleteIntent(actionPendingIntent(ACTION_STOP, 90))

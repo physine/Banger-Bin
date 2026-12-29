@@ -209,7 +209,7 @@
     <string name="pm_support_platforms_sub">YouTube、SoundCloud、Bandcamp、BiliBili 等</string>
     <string name="pm_license">开源许可</string>
     <string name="pm_license_sub">GPL-3.0 · 基于 PipePipe / NewPipe</string>
-    <string name="pm_about_app">关于 PipeMusic</string>
+    <string name="pm_about_app">关于 Banger Bin</string>
     <string name="pm_version_fmt">版本 %1$s</string>
     <string name="pm_profile_note">音乐文件保存在 App 私有目录，卸载应用会一并删除。</string>
     <string name="pm_quality_high">高音质（最佳可用）</string>
@@ -348,7 +348,7 @@
     <string name="pm_update_checking">正在检查…</string>
     <string name="pm_auto_update">自动检查更新</string>
     <string name="pm_auto_update_sub">每天检查一次 GitHub 新版本</string>
-    <string name="pm_update_available_title">PipeMusic %1$s 已发布</string>
+    <string name="pm_update_available_title">Banger Bin %1$s 已发布</string>
     <string name="pm_update_current_version">当前版本：%1$s</string>
     <string name="pm_update_download">下载</string>
     <string name="pm_update_skip">跳过此版本</string>

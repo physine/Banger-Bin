@@ -52,7 +52,7 @@ class GitHubClientTest {
         assertEquals("Bearer test-token", request.headers["Authorization"])
         assertEquals("application/vnd.github+json", request.headers["Accept"])
         assertEquals("2022-11-28", request.headers["X-GitHub-Api-Version"])
-        assertEquals("PipeMusic", request.headers["User-Agent"])
+        assertEquals("Banger Bin", request.headers["User-Agent"])
     }
 
     @Test

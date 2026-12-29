@@ -209,7 +209,7 @@
     <string name="pm_support_platforms_sub">YouTube, SoundCloud, Bandcamp, BiliBili and more</string>
     <string name="pm_license">Licenses</string>
     <string name="pm_license_sub">GPL-3.0 · Based on PipePipe / NewPipe</string>
-    <string name="pm_about_app">About PipeMusic</string>
+    <string name="pm_about_app">About Banger Bin</string>
     <string name="pm_version_fmt">Version %1$s</string>
     <string name="pm_profile_note">Music files are stored in app private storage and are removed when the app is uninstalled.</string>
     <string name="pm_quality_high">High (best available)</string>
@@ -223,8 +223,8 @@
     <string name="pm_platforms_title">Supported platforms</string>
     <string name="pm_platforms_message">YouTube, YouTube Music, SoundCloud, Bandcamp, BiliBili, NicoNico, PeerTube and media.ccc.de.\n\nSearch and playback are provided by PipePipeExtractor. Some content may require login or be region restricted.</string>
     <string name="pm_license_title">Licenses</string>
-    <string name="pm_license_message">PipeMusic is based on PipePipe and is licensed under the GNU General Public License v3.0.\n\nOriginal projects: PipePipe (InfinityLoop1308), NewPipe and PipePipeExtractor.\nCopyright and license notices of the original projects are preserved.</string>
-    <string name="pm_about_message">Version %1$s\n\nA player that turns multi-platform content into a private music library: cross-platform search, audio downloads, local import, playlists and customizable themes.\n\nTotal duration %2$s · %3$s used</string>
+    <string name="pm_license_message">Banger Bin is a personal fork of PipeMusic. PipeMusic is based on PipePipe and is licensed under the GNU General Public License v3.0.\n\nOriginal projects: PipePipe (InfinityLoop1308), NewPipe and PipePipeExtractor.\nCopyright and license notices of the original projects are preserved.</string>
+    <string name="pm_about_message">Version %1$s\n\nA player that turns multi-platform content into a private music library: cross-platform search, audio downloads, in-place local folders, playlists and customizable themes.\n\nTotal duration %2$s · %3$s used</string>
     <string name="pm_theme_mode_light">Light</string>
     <string name="pm_theme_mode_dark">Dark</string>
     <string name="pm_theme_mode_system">Follow system</string>
@@ -348,7 +348,7 @@
     <string name="pm_update_checking">Checking…</string>
     <string name="pm_auto_update">Check automatically</string>
     <string name="pm_auto_update_sub">Check GitHub for new releases once a day</string>
-    <string name="pm_update_available_title">PipeMusic %1$s is available</string>
+    <string name="pm_update_available_title">Banger Bin %1$s is available</string>
     <string name="pm_update_current_version">Installed version: %1$s</string>
     <string name="pm_update_download">Download</string>
     <string name="pm_update_skip">Skip this version</string>

@@ -209,7 +209,7 @@
     <string name="pm_support_platforms_sub">YouTube, SoundCloud, Bandcamp, BiliBili и другие</string>
     <string name="pm_license">Лицензии</string>
     <string name="pm_license_sub">GPL-3.0 · На основе PipePipe / NewPipe</string>
-    <string name="pm_about_app">О PipeMusic</string>
+    <string name="pm_about_app">О Banger Bin</string>
     <string name="pm_version_fmt">Версия %1$s</string>
     <string name="pm_profile_note">Музыкальные файлы хранятся в приватном хранилище приложения и удаляются при его удалении.</string>
     <string name="pm_quality_high">Высокое (лучшее доступное)</string>
@@ -348,7 +348,7 @@
     <string name="pm_update_checking">Проверка…</string>
     <string name="pm_auto_update">Проверять автоматически</string>
     <string name="pm_auto_update_sub">Проверять новые версии на GitHub раз в день</string>
-    <string name="pm_update_available_title">Доступна PipeMusic %1$s</string>
+    <string name="pm_update_available_title">Доступна Banger Bin %1$s</string>
     <string name="pm_update_current_version">Установленная версия: %1$s</string>
     <string name="pm_update_download">Скачать</string>
     <string name="pm_update_skip">Пропустить эту версию</string>
