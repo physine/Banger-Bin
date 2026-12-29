@@ -14,6 +14,7 @@ provided as a convenience under [`docs/zh-CN/`](zh-CN/README.md) and
 | [Phase 1 report](PHASE1_REPORT.md) | Per-task plans, files, changes, migrations, manual test steps, risks and follow-ups |
 | [Phase 1 verification](PHASE1_VERIFICATION.md) | Build, unit-test, lint and APK results for Phase 1 |
 | [Features and usage](FEATURES.md) | Screens, playback controls, downloads, in-place local folders, playlists and themes |
+| [Linked playlists](LINKED_PLAYLISTS.md) | Playlist links, linked-playlist sync, search clear, Room v3 migration and manual tests |
 | [FAQ](FAQ.md) | Known limitations, playback and download problems, privacy and storage |
 | [Release process](RELEASE.md) | Versioning, APK variants, signing and how a release is published |
 | [Contributing](../CONTRIBUTING.md) | Workflow, code style, commits and pull requests |

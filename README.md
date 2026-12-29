@@ -79,6 +79,10 @@ same source tree and install as a separate app (`.debug` application ID).
 - Search across the services supported by PipeMusicExtractor, including YouTube, SoundCloud,
   Bandcamp, BiliBili, Niconico, PeerTube and media.ccc.de.
 - Stream search results directly and add them to the playback queue.
+- Enter a YouTube (or other supported service) playlist link in Search to open it, play or
+  download it, or save it as a linked local playlist. Linked playlists take the remote title by
+  default, refresh every 12 hours and have a **Sync now** action; manually renamed playlists and
+  songs added by hand survive refreshes. The search box also has an **X** button to clear it.
 - Download audio where the source exposes a downloadable audio stream. Files are staged and then
   placed into the app library using the configured folder template, or into a folder you pick.
   HLS-only sources are handled through FFmpeg when possible; audio is not re-encoded.
@@ -143,6 +147,7 @@ PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 | [docs/BUILD.md](docs/BUILD.md) | Requirements, SDK setup, Gradle tasks, tests |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, data layer, playback, workers, UI |
 | [docs/FEATURES.md](docs/FEATURES.md) | Screens, playback, downloads, import, themes |
+| [docs/LINKED_PLAYLISTS.md](docs/LINKED_PLAYLISTS.md) | Playlist links, linked-playlist sync, Room v3 migration and tests |
 | [docs/FAQ.md](docs/FAQ.md) | Known limitations and troubleshooting |
 | [docs/RELEASE.md](docs/RELEASE.md) | Versioning, APK variants and publishing |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow, code style and pull requests |

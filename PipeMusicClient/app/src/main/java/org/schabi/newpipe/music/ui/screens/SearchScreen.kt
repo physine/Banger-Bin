@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.db.SearchHistoryEntity
+import org.schabi.newpipe.music.linked.PlaylistLinks
 import org.schabi.newpipe.music.stream.MusicService
 import org.schabi.newpipe.music.stream.PartGroups
 import org.schabi.newpipe.music.ui.components.EmptyState
@@ -96,6 +97,15 @@ fun SearchScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
+    val submitQuery: () -> Unit = {
+        val query = state.query.trim()
+        focusManager.clearFocus()
+        if (PlaylistLinks.isLink(query)) {
+            onOpenLink(PlaylistLinks.normalizeLink(query))
+        } else {
+            onSubmit()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -155,10 +165,7 @@ fun SearchScreen(
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                onSubmit()
-                            }) {
+                            IconButton(onClick = submitQuery) {
                                 Icon(
                                     Icons.Rounded.Search,
                                     contentDescription = stringResource(R.string.pm_search_title)
@@ -170,14 +177,14 @@ fun SearchScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(20.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    focusManager.clearFocus()
-                    onSubmit()
-                })
+                keyboardActions = KeyboardActions(onSearch = { submitQuery() })
             )
-            if (state.query.trim().startsWith("http")) {
-                TextButton(onClick = { onOpenLink(state.query.trim()) }) {
-                    Text(stringResource(R.string.pm_search_detect_link))
+            if (PlaylistLinks.isLink(state.query)) {
+                TextButton(onClick = {
+                    focusManager.clearFocus()
+                    onOpenLink(state.query.trim())
+                }) {
+                    Text(stringResource(R.string.pm_search_open_link))
                 }
             }
             Spacer(Modifier.height(6.dp))

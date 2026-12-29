@@ -40,6 +40,7 @@ import org.schabi.newpipe.music.data.db.PlaylistEntity
 import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.SearchHistoryEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.linked.PlaylistLinks
 import org.schabi.newpipe.music.local.ImportStatus
 import org.schabi.newpipe.music.local.LocalImportWorker
 import org.schabi.newpipe.music.playback.MusicPlayerController
@@ -99,6 +100,10 @@ data class SongListUiState(
     val loadingMore: Boolean = false,
     /** The playlist is longer than [PlaylistPaging.MAX_SONGS]; only the first ones are listed. */
     val truncated: Boolean = false,
+    /** Local playlist already linked to this remote playlist, if it was saved before. */
+    val localPlaylistId: Long? = null,
+    /** A save or refresh through [MusicGraph.linkedPlaylists] is in flight. */
+    val savingPlaylist: Boolean = false,
     val error: String? = null
 )
 
@@ -370,12 +375,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (url.isBlank()) {
             return
         }
+        val normalizedUrl = PlaylistLinks.normalizeLink(url)
         searchJob?.cancel()
         val requestId = ++linkRequestId
         _search.update { it.copy(loading = true, error = null, showLinkHint = false, searchSubmitted = false) }
         searchJob = scope.launch {
             try {
-                val serviceId = MusicGraph.search.serviceIdForUrl(url)
+                val serviceId = MusicGraph.search.serviceIdForUrl(normalizedUrl)
                 if (requestId != linkRequestId) {
                     return@launch
                 }
@@ -388,10 +394,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
-                when (MusicGraph.search.linkType(serviceId, url)) {
+                val linkType = MusicGraph.search.linkType(serviceId, normalizedUrl)
+                if (requestId != linkRequestId) {
+                    return@launch
+                }
+                when (linkType) {
                     StreamingService.LinkType.PLAYLIST -> {
                         _search.update { it.copy(loading = false) }
-                        openPlaylist(serviceId, url.trim())
+                        openPlaylist(
+                            serviceId,
+                            PlaylistLinks.canonicalUrl(serviceId, normalizedUrl)
+                        )
                         return@launch
                     }
 
@@ -411,14 +424,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val info = withContext(Dispatchers.IO) {
-                    ExtractorHelper.getNewStreamInfo(serviceId, url)
+                    ExtractorHelper.getNewStreamInfo(serviceId, normalizedUrl)
                 }
                 if (requestId != linkRequestId) {
                     return@launch
                 }
                 val track = repository.ensureStreamTrack(
                     serviceId = serviceId,
-                    url = url,
+                    url = normalizedUrl,
                     title = info.name.orEmpty()
                         .ifBlank { appContext.getString(R.string.pm_untitled_song) },
                     artist = info.uploaderName.orEmpty(),
@@ -543,6 +556,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
         songListJob = scope.launch {
             try {
+                val remoteKey = PlaylistLinks.canonicalKey(serviceId, url)
+                val linked = withContext(Dispatchers.IO) {
+                    repository.findLinkedPlaylist(remoteKey)
+                }
+                _songList.update { current ->
+                    if (current != null &&
+                        current.serviceId == serviceId &&
+                        current.url == url
+                    ) {
+                        current.copy(localPlaylistId = linked?.id)
+                    } else {
+                        current
+                    }
+                }
                 val first = MusicGraph.search.loadPlaylist(serviceId, url)
                 var songs = PlaylistPaging.append(
                     emptyList(),
@@ -595,6 +622,106 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _songList.value = null
     }
 
+    /**
+     * Saves the playlist shown in the link sheet as a local linked playlist (named after the
+     * remote playlist) or refreshes it when it is already linked. The sheet stays open and its
+     * action changes to "Sync playlist now"; the Playlists tab shows the local copy immediately.
+     */
+    fun saveOrSyncSongListPlaylist(onResult: (String) -> Unit) {
+        val state = _songList.value ?: return
+        if (state.kind != SongListKind.PLAYLIST || state.savingPlaylist) {
+            return
+        }
+        val serviceId = state.serviceId
+        val url = state.url
+        _songList.update { current ->
+            if (current != null && current.serviceId == serviceId && current.url == url) {
+                current.copy(savingPlaylist = true)
+            } else {
+                current
+            }
+        }
+        scope.launch {
+            try {
+                val result = MusicGraph.linkedPlaylists.importOrSync(serviceId, url)
+                _songList.update { current ->
+                    if (current != null &&
+                        current.serviceId == serviceId &&
+                        current.url == url
+                    ) {
+                        current.copy(
+                            savingPlaylist = false,
+                            localPlaylistId = result.playlistId
+                        )
+                    } else {
+                        current
+                    }
+                }
+                onResult(
+                    appContext.getString(
+                        if (result.created) {
+                            R.string.pm_linked_playlist_saved
+                        } else {
+                            R.string.pm_linked_playlist_synced
+                        },
+                        result.name,
+                        result.trackCount
+                    )
+                )
+            } catch (cancelled: CancellationException) {
+                _songList.update { current ->
+                    if (current != null && current.serviceId == serviceId && current.url == url) {
+                        current.copy(savingPlaylist = false)
+                    } else {
+                        current
+                    }
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                _songList.update { current ->
+                    if (current != null && current.serviceId == serviceId && current.url == url) {
+                        current.copy(savingPlaylist = false)
+                    } else {
+                        current
+                    }
+                }
+                Log.w(
+                    "MusicSearch",
+                    "Linked playlist save failed for $serviceId (${error.javaClass.simpleName})"
+                )
+                onResult(friendlyMessage(error))
+            }
+        }
+    }
+
+    /** Manual "Sync now" for a local playlist linked to a remote playlist. */
+    fun syncLinkedPlaylist(playlistId: Long, onResult: (String) -> Unit) {
+        scope.launch {
+            try {
+                val result = MusicGraph.linkedPlaylists.syncById(playlistId)
+                if (result == null) {
+                    onResult(appContext.getString(R.string.pm_linked_playlist_not_linked))
+                } else {
+                    onResult(
+                        appContext.getString(
+                            R.string.pm_linked_playlist_synced,
+                            result.name,
+                            result.trackCount
+                        )
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(
+                    "MusicSearch",
+                    "Linked playlist $playlistId sync failed (${error.javaClass.simpleName})"
+                )
+                onResult(friendlyMessage(error))
+            }
+        }
+    }
+
     /** The listed songs at [indices], in list order. */
     private fun songListPick(indices: List<Int>): List<SearchSong> {
         val songs = _songList.value?.songs.orEmpty()
@@ -631,6 +758,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val playlistName = listing?.title?.takeIf {
             listing.kind == SongListKind.PLAYLIST && it.isNotBlank()
         }
+        val localPlaylistId = listing?.localPlaylistId
         scope.launch {
             val pending = ensurePartTracks(songs).filter { track ->
                 track.remoteUrl != null &&
@@ -644,6 +772,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     context = context,
                     trackId = track.id,
                     treeUri = treeUri,
+                    playlistId = localPlaylistId,
                     playlistName = playlistName
                 )
             }

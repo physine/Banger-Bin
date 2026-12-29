@@ -5,6 +5,7 @@ import org.schabi.newpipe.music.data.MusicAccountManager
 import org.schabi.newpipe.music.data.MusicPreferences
 import org.schabi.newpipe.music.data.MusicRepository
 import org.schabi.newpipe.music.data.db.MusicDatabase
+import org.schabi.newpipe.music.linked.LinkedPlaylistSyncer
 import org.schabi.newpipe.music.stream.MusicSearchRepository
 import org.schabi.newpipe.music.sync.GitHubSyncManager
 
@@ -29,6 +30,8 @@ object MusicGraph {
         private set
     lateinit var sync: GitHubSyncManager
         private set
+    lateinit var linkedPlaylists: LinkedPlaylistSyncer
+        private set
 
     fun init(context: Context) {
         if (initialized) {
@@ -45,6 +48,7 @@ object MusicGraph {
             search = MusicSearchRepository(appContext)
             accounts = MusicAccountManager(appContext)
             sync = GitHubSyncManager(appContext, database, repository)
+            linkedPlaylists = LinkedPlaylistSyncer(appContext, search, repository)
             initialized = true
         }
     }

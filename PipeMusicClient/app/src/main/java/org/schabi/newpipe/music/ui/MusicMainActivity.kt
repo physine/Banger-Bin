@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.schabi.newpipe.music.MusicGraph
 import org.schabi.newpipe.music.data.MusicLocale
+import org.schabi.newpipe.music.linked.LinkedPlaylistSyncWorker
 import org.schabi.newpipe.music.ui.screens.OnboardingScreen
 import org.schabi.newpipe.music.ui.theme.PipeMusicTheme
 
@@ -35,6 +36,7 @@ class MusicMainActivity : ComponentActivity() {
         enableEdgeToEdge()
         MusicGraph.init(this)
         MusicGraph.sync.start()
+        LinkedPlaylistSyncWorker.schedule(this)
         openUrl.value = intent?.getStringExtra(EXTRA_OPEN_URL)
         openQuery.value = intent?.getStringExtra(EXTRA_SEARCH_QUERY)
         if (MusicGraph.preferences.onboardingDone.value) {

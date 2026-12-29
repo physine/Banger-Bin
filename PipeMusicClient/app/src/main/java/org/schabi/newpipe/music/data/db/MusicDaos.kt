@@ -168,7 +168,9 @@ interface PlaylistDao {
         "SELECT p.id, p.name, p.createdAt, p.updatedAt, COUNT(pt.trackId) AS trackCount, " +
             "(SELECT t.artworkUri FROM music_playlist_tracks pt2 " +
             " INNER JOIN music_tracks t ON t.id = pt2.trackId " +
-            " WHERE pt2.playlistId = p.id ORDER BY pt2.position LIMIT 1) AS coverUrl " +
+            " WHERE pt2.playlistId = p.id ORDER BY pt2.position LIMIT 1) AS coverUrl, " +
+            "p.remoteKey AS remoteKey, p.remoteName AS remoteName, " +
+            "p.lastSyncedAt AS lastSyncedAt " +
             "FROM music_playlists p " +
             "LEFT JOIN music_playlist_tracks pt ON pt.playlistId = p.id " +
             "GROUP BY p.id ORDER BY p.updatedAt DESC"
@@ -180,6 +182,12 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM music_playlists WHERE id = :id")
     suspend fun getById(id: Long): PlaylistEntity?
+
+    @Query("SELECT * FROM music_playlists WHERE remoteKey = :remoteKey LIMIT 1")
+    suspend fun findByRemoteKey(remoteKey: String): PlaylistEntity?
+
+    @Query("SELECT * FROM music_playlists WHERE remoteKey IS NOT NULL ORDER BY id ASC")
+    suspend fun getLinked(): List<PlaylistEntity>
 
     @Query("SELECT * FROM music_playlists ORDER BY createdAt ASC")
     suspend fun getAll(): List<PlaylistEntity>
@@ -200,6 +208,9 @@ interface PlaylistDao {
 
     @Insert
     suspend fun insert(playlist: PlaylistEntity): Long
+
+    @Update
+    suspend fun update(playlist: PlaylistEntity)
 
     @Query("UPDATE music_playlists SET name = :name, updatedAt = :time WHERE id = :id")
     suspend fun rename(id: Long, name: String, time: Long)

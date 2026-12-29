@@ -18,6 +18,7 @@ entry point. The music implementation lives in its own package:
 PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 ├── data/        # Room database, DAOs, repository, preferences, locale, account manager
 ├── download/    # path templates, playlist/channel rules, app-private and SAF destinations
+├── linked/      # remote playlist links, linked-playlist sync rules, periodic worker
 ├── local/       # in-place SAF scanning, metadata reading, folder tree, scan worker
 ├── playback/    # queue, player service, controller, UI state, local quality detection
 ├── quality/     # source/codec/bitrate model and source-priority resolver
@@ -35,7 +36,7 @@ The Phase 1 work packages, the pre-Phase 1 gap analysis and the migration notes 
 flowchart LR
   UI[Compose UI and MusicViewModel] --> REPO[MusicRepository]
   UI --> CTRL[MusicPlayerController]
-  REPO --> DB[(Room pipemusic.db v2)]
+  REPO --> DB[(Room pipemusic.db v3)]
   REPO --> PREF[(SharedPreferences)]
   REPO --> IMPORT[LocalImportWorker]
   REPO --> DL[AudioDownloadWorker]
@@ -55,8 +56,9 @@ flowchart LR
 `MusicDatabase` is a standalone Room database (`pipemusic.db`, schema exported under
 `PipeMusicClient/app/schemas/`) that is intentionally separate from the legacy NewPipe database.
 This avoids migrations against upstream entities at the cost of a small amount of duplicated
-metadata. It is currently at version 2; `MIGRATION_1_2` adds the in-place scan fields and the
-local-folder table without touching legacy entities.
+metadata. It is currently at version 3; `MIGRATION_1_2` adds the in-place scan fields and the
+local-folder table without touching legacy entities, and `MIGRATION_2_3` adds the remote-playlist
+link fields to `Playlist` plus the `remoteManaged` flag on `PlaylistTrack`.
 
 Entities:
 
@@ -64,8 +66,8 @@ Entities:
 | --- | --- |
 | `Track` | A song: source metadata, local file path or SAF document URI, download state, folder/root path, bitrate, missing flag, favourite flag, play count |
 | `LocalFolder` | A persisted SAF tree root that was scanned in place |
-| `Playlist` | A user playlist |
-| `PlaylistTrack` | Ordered join table between playlists and tracks |
+| `Playlist` | A user playlist, optionally linked to a remote playlist (canonical key, service, URL, last remote title and sync time) |
+| `PlaylistTrack` | Ordered join table between playlists and tracks; `remoteManaged` marks rows owned by a linked remote playlist |
 | `PlayHistory` | Recently played entries |
 | `SearchHistory` | Recent queries |
 
@@ -147,6 +149,30 @@ playlist-name and channel rules before the global audio template. Audio and vide
 separate settings (video is reserved until video downloads exist). "Ask where to download" prompts
 once per single download and once per batch/playlist; batch workers all receive the same tree URI
 and playlist context.
+
+## Linked remote playlists
+
+Playlist links pasted into Search open the existing link sheet, which can play or download the
+remote list or save it as a linked local playlist:
+
+- `linked/PlaylistLinks` recognizes YouTube playlist identity by the `list` query parameter, so
+  tracking/share URL variants resolve to one canonical key and URL. Other services fall back to
+  the service ID plus normalized URL.
+- `linked/LinkedPlaylistSyncer` pulls up to `PlaylistPaging.MAX_SONGS` songs (including later
+  pages), creates/reuses stream rows with `ensureStreamTrack`, and writes the playlist through
+  `MusicRepository.applyLinkedPlaylist` in one Room transaction.
+- `linked/LinkedPlaylistMerge` is the pure rule set: remote songs are mirrored in remote order;
+  manual entries are kept afterwards; a playlist follows the remote title until the user renames
+  it locally. Existing songs keep their `addedAt`; removed remote entries are not deleted from
+  the library, only from the playlist.
+- Room v3 stores `remoteKey` (unique), `remoteServiceId`, `remoteUrl`, `remoteName` and
+  `lastSyncedAt` on `Playlist`, and `remoteManaged` on `PlaylistTrack`. `RoomSyncLocalStore` keeps
+  `remoteManaged` while applying GitHub sync changes. Link metadata itself stays device-local and
+  is not written to `pipemusic/library.json`.
+- `LinkedPlaylistSyncWorker` is a network-constrained WorkManager periodic worker (12 hours),
+  scheduled by `MusicMainActivity`. The detail screen's **Sync now** and the link sheet's save
+  action use the same syncer. A failed, partial or empty remote fetch throws before the apply
+  step, so the current local playlist is never cleared by an error.
 
 ## GitHub sync
 

@@ -181,6 +181,7 @@ fun MusicApp(
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var showSyncScreen by rememberSaveable { mutableStateOf(false) }
+    var syncingLinkedPlaylistIds by remember { mutableStateOf(setOf<Long>()) }
     val syncState by MusicGraph.sync.state.collectAsStateWithLifecycle()
     var pendingLoginService by remember { mutableStateOf<MusicAccountService?>(null) }
     var addToPlaylistIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -465,6 +466,21 @@ fun MusicApp(
                                             DownloadRuleKeys.playlist(id),
                                             template
                                         )
+                                    }
+                                },
+                                linkedSourceName = playlist?.remoteServiceId?.let { id ->
+                                    viewModel.services.firstOrNull { it.id == id }?.shortName
+                                },
+                                lastSyncedAt = playlist?.lastSyncedAt ?: 0L,
+                                syncingLinked = detailId in syncingLinkedPlaylistIds,
+                                onSyncLinked = {
+                                    syncingLinkedPlaylistIds = syncingLinkedPlaylistIds + detailId
+                                    viewModel.syncLinkedPlaylist(detailId) { message ->
+                                        syncingLinkedPlaylistIds =
+                                            syncingLinkedPlaylistIds - detailId
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(message)
+                                        }
                                     }
                                 }
                             )
@@ -957,6 +973,9 @@ fun MusicApp(
                     addToPlaylistIds = listTracks.map { it.id }
                 }
                 viewModel.closeSongList()
+            },
+            onSavePlaylist = {
+                viewModel.saveOrSyncSongListPlaylist { message -> toast(message) }
             }
         )
     }

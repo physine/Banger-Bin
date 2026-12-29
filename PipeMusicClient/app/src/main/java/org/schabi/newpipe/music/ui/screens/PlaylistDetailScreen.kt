@@ -1,5 +1,6 @@
 package org.schabi.newpipe.music.ui.screens
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +38,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -97,7 +100,11 @@ fun PlaylistDetailScreen(
     onRemoveTracks: (List<TrackEntity>) -> Unit = {},
     onDownloadAll: (List<TrackEntity>) -> Unit = {},
     folderRule: String? = null,
-    onFolderRuleChange: (String?) -> Unit = {}
+    onFolderRuleChange: (String?) -> Unit = {},
+    linkedSourceName: String? = null,
+    lastSyncedAt: Long = 0L,
+    syncingLinked: Boolean = false,
+    onSyncLinked: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -286,6 +293,69 @@ fun PlaylistDetailScreen(
                                 contentDescription = stringResource(R.string.pm_action_download_all),
                                 tint = Color.White
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (playlist?.remoteKey != null) {
+            item {
+                val sourceTitle = linkedSourceName?.let {
+                    stringResource(R.string.pm_linked_playlist_title, it)
+                } ?: stringResource(R.string.pm_linked_playlist_title_generic)
+                val syncedText = if (lastSyncedAt > 0) {
+                    val relative = DateUtils.getRelativeTimeSpanString(
+                        lastSyncedAt,
+                        System.currentTimeMillis(),
+                        DateUtils.MINUTE_IN_MILLIS,
+                        DateUtils.FORMAT_ABBREV_RELATIVE
+                    ).toString()
+                    stringResource(R.string.pm_linked_playlist_last_synced, relative)
+                } else {
+                    stringResource(R.string.pm_linked_playlist_never_synced)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.surfaceContainerHigh.copy(alpha = 0.62f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        tint = colors.primary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = sourceTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = if (syncingLinked) {
+                                stringResource(R.string.pm_linked_playlist_syncing)
+                            } else {
+                                syncedText
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = { onSyncLinked?.invoke() },
+                        enabled = onSyncLinked != null && !syncingLinked
+                    ) {
+                        if (syncingLinked) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(stringResource(R.string.pm_action_sync_now))
                         }
                     }
                 }
