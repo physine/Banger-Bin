@@ -218,6 +218,11 @@ artists not played, liked or text).
   playback position is throttled to roughly 500 ms so that the root layout does not recompose on
   every frame.
 - The queue is persisted; after a service restart the queue is restored in a paused state.
+- `AlbumCatalog` queries Deezer's public artist/album/track endpoints and caches results in memory.
+  `CommandEngine` uses it only for album title lists and track metadata; each track is still
+  matched through the normal Room/extractor search path before `AudioDownloadWorker` queues it.
+  The command sheet's `AlbumList` state holds tickable albums and calls
+  `CommandViewModel.downloadAlbums` for the selected ones.
 - App volume is a persisted 0–1 preference applied to ExoPlayer's `player.volume` by the service,
   independent of `AudioManager`/system media volume. The service collects the preference flow so
   the full-player slider and voice `volume`/`mute` commands take effect immediately, and restores

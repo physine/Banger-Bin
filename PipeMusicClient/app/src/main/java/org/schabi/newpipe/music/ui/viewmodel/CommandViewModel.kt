@@ -16,11 +16,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.music.MusicGraph
+import org.schabi.newpipe.music.commands.CommandAlbum
 import org.schabi.newpipe.music.commands.CommandChoice
 import org.schabi.newpipe.music.commands.CommandIntent
 import org.schabi.newpipe.music.commands.CommandLibraryFilter
 import org.schabi.newpipe.music.commands.CommandOutcome
 import org.schabi.newpipe.music.commands.CommandParseOutcome
+import org.schabi.newpipe.music.commands.CommandParams
 import org.schabi.newpipe.music.commands.CommandPlan
 import org.schabi.newpipe.music.commands.CommandPreparation
 import org.schabi.newpipe.music.commands.CommandPreparationOutcome
@@ -44,6 +46,10 @@ sealed interface CommandUiState {
     data class Choose(
         val prompt: String,
         val choices: List<CommandChoice>
+    ) : CommandUiState
+    data class AlbumList(
+        val artist: String,
+        val albums: List<CommandAlbum>
     ) : CommandUiState
 }
 
@@ -99,6 +105,7 @@ class CommandViewModel : ViewModel() {
     private var commandJob: Job? = null
     private var pending: CommandUiState.Preview? = null
     private var pendingChoice: PendingChoice? = null
+    private var pendingAlbums: PendingAlbums? = null
     private var lastUndo: (suspend () -> Unit)? = null
 
     private data class PendingChoice(
@@ -108,12 +115,18 @@ class CommandViewModel : ViewModel() {
         val choices: List<CommandChoice>
     )
 
+    private data class PendingAlbums(
+        val artist: String,
+        val albums: List<CommandAlbum>
+    )
+
     fun submit(rawText: String, transcriptSource: CommandTranscriptSource) {
         val text = rawText.trim()
         if (text.isEmpty() || _state.value is CommandUiState.Working) {
             return
         }
         commandJob?.cancel()
+        pendingAlbums = null
         _state.value = CommandUiState.Working("Thinking…")
         commandJob = viewModelScope.launch {
             try {
@@ -169,6 +182,9 @@ class CommandViewModel : ViewModel() {
                             ensureActive()
                             if (result.choices.isNotEmpty()) {
                                 showChoices(plan, historyId, result)
+                            } else if (result.albums.isNotEmpty()) {
+                                engine.markExecuted(historyId)
+                                showAlbumList(plan, result)
                             } else {
                                 engine.markExecuted(historyId)
                                 handleOutcome(plan, result)
@@ -203,6 +219,9 @@ class CommandViewModel : ViewModel() {
                 ensureActive()
                 if (result.choices.isNotEmpty()) {
                     showChoices(preview.plan, preview.historyId, result)
+                } else if (result.albums.isNotEmpty()) {
+                    engine.markExecuted(preview.historyId)
+                    showAlbumList(preview.plan, result)
                 } else {
                     engine.markExecuted(preview.historyId)
                     handleOutcome(preview.plan, result)
@@ -245,6 +264,7 @@ class CommandViewModel : ViewModel() {
         commandJob?.cancel()
         pending = null
         pendingChoice = null
+        pendingAlbums = null
         _state.value = CommandUiState.Idle
     }
 
@@ -252,7 +272,81 @@ class CommandViewModel : ViewModel() {
         commandJob?.cancel()
         pending = null
         pendingChoice = null
+        pendingAlbums = null
         _state.value = CommandUiState.Idle
+    }
+
+    /** Downloads the ticked albums from a LIST_ALBUMS / album-picker result. */
+    fun downloadAlbums(selectedIndices: List<Int>) {
+        val context = pendingAlbums ?: return
+        if (_state.value is CommandUiState.Working) {
+            return
+        }
+        val chosen = selectedIndices
+            .distinct()
+            .sorted()
+            .mapNotNull { index -> context.albums.getOrNull(index) }
+        if (chosen.isEmpty()) {
+            return
+        }
+        commandJob?.cancel()
+        _state.value = CommandUiState.Working("Preparing downloads…")
+        commandJob = viewModelScope.launch {
+            try {
+                val plan = CommandPlan(
+                    intent = CommandIntent.DOWNLOAD_ALBUM,
+                    params = CommandParams(
+                        artist = context.artist,
+                        albums = chosen.map { it.title },
+                        rawCommand = "Download selected albums"
+                    ),
+                    confidence = 1f
+                )
+                val preparation = engine.prepare(plan) { message ->
+                    if (isActive) {
+                        _state.value = CommandUiState.Working(message)
+                    }
+                }
+                ensureActive()
+                when (preparation) {
+                    is CommandPreparationOutcome.Failed -> {
+                        _state.value = CommandUiState.Error(preparation.message)
+                    }
+                    is CommandPreparationOutcome.Ready -> {
+                        val result = engine.execute(plan, preparation.preparation) { message ->
+                            if (isActive) {
+                                _state.value = CommandUiState.Working(message)
+                            }
+                        }
+                        ensureActive()
+                        if (result.albums.isNotEmpty()) {
+                            showAlbumList(plan, result)
+                        } else {
+                            pendingAlbums = null
+                            handleOutcome(plan, result)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = CommandUiState.Error(
+                    "That album download failed (${error.javaClass.simpleName})."
+                )
+            }
+        }
+    }
+
+    private fun showAlbumList(
+        plan: CommandPlan,
+        outcome: CommandOutcome
+    ) {
+        val artist = outcome.albums.firstOrNull()?.artist?.takeIf { it.isNotBlank() }
+            ?: plan.params.artist?.trim().orEmpty()
+        pendingAlbums = PendingAlbums(artist, outcome.albums)
+        pending = null
+        pendingChoice = null
+        _state.value = CommandUiState.AlbumList(artist, outcome.albums)
     }
 
     private fun showChoices(
@@ -268,6 +362,7 @@ class CommandViewModel : ViewModel() {
         )
         pendingChoice = context
         pending = null
+        pendingAlbums = null
         _state.value = CommandUiState.Choose(context.prompt, context.choices)
     }
 
@@ -342,6 +437,7 @@ class CommandViewModel : ViewModel() {
         _events.tryEmit(CommandUiEvent.ShowSnackbar(outcome.message, action))
         _events.tryEmit(CommandUiEvent.DismissSheet)
         pending = null
+        pendingAlbums = null
         _state.value = CommandUiState.Idle
     }
 }

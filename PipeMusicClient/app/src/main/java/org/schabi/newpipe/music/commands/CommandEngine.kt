@@ -48,6 +48,7 @@ class CommandEngine(
 ) {
     private val localParser = CommandLocalParser()
     private val aiPlanner = CommandAiPlanner(keyStore, preferences)
+    private val albumCatalog = AlbumCatalog()
     private val historyDao = db.commandHistoryDao()
     private val playlistDao = db.playlistDao()
     private val trackDao = db.trackDao()
@@ -121,6 +122,8 @@ class CommandEngine(
         CommandIntent.DOWNLOAD ->
             plan.requiresConfirmation || plan.params.lossless ||
                 !plan.params.playlistName.isNullOrBlank() || plan.confidence < 0.6f
+        CommandIntent.DOWNLOAD_ALBUM ->
+            plan.params.albums.isNotEmpty() || !plan.params.album.isNullOrBlank()
         else -> plan.requiresConfirmation || plan.confidence < 0.6f
     }
 
@@ -137,6 +140,7 @@ class CommandEngine(
         CommandIntent.BIN_TRACK, CommandIntent.DELETE_TRACK ->
             prepareBin(plan, onProgress)
         CommandIntent.DOWNLOAD -> prepareDownload(plan, onProgress)
+        CommandIntent.DOWNLOAD_ALBUM -> prepareAlbumDownload(plan, onProgress)
         CommandIntent.DELETE_PLAYLIST -> prepareDeletePlaylist(plan, onProgress)
         CommandIntent.UNKNOWN -> CommandPreparationOutcome.Failed(
             "I couldn't map that command. Try \"play Drake\" or \"make a 30-minute gym mix\"."
@@ -159,6 +163,7 @@ class CommandEngine(
                     "${preparation.tracks.size} tracks?"
             }
             is CommandPreparation.Tracks -> preparation.summary
+            is CommandPreparation.Albums -> preparation.summary
             is CommandPreparation.Summary -> preparation.text
         }
         return if (plan.confidence < 0.6f) "Low confidence — $text" else text
@@ -173,6 +178,15 @@ class CommandEngine(
             CommandIntent.SEARCH -> "Search for \"$target\"?"
             CommandIntent.BIN_TRACK -> "Bin $target?"
             CommandIntent.DOWNLOAD -> "Download $target?"
+            CommandIntent.LIST_ALBUMS -> "List albums by ${albumArtistFor(plan.params)}?"
+            CommandIntent.DOWNLOAD_ALBUM -> {
+                val albumNames = requestedAlbumNames(plan.params)
+                if (albumNames.isEmpty()) {
+                    "Choose albums by ${albumArtistFor(plan.params)}?"
+                } else {
+                    "Download ${albumNames.joinToString(", ") { "\"$it\"" }}?"
+                }
+            }
             CommandIntent.MIX -> "Create a mix for ${plan.params.mood ?: plan.params.genre ?: "you"}?"
             CommandIntent.FILTER_LIBRARY -> "Filter your library?"
             CommandIntent.TAG -> "Update metadata for $target?"
@@ -221,7 +235,9 @@ class CommandEngine(
                     executePlaylist(plan, preparation, onProgress)
                 CommandIntent.BIN_TRACK, CommandIntent.DELETE_TRACK ->
                     executeBin(plan, preparation, onProgress)
-                CommandIntent.DOWNLOAD -> executeDownload(plan, preparation, onProgress)
+                CommandIntent.DOWNLOAD, CommandIntent.DOWNLOAD_ALBUM ->
+                    executeDownload(plan, preparation, onProgress)
+                CommandIntent.LIST_ALBUMS -> executeListAlbums(plan, onProgress)
                 CommandIntent.OPEN_PLAYLIST -> executeOpenPlaylist(plan)
                 CommandIntent.RENAME_PLAYLIST -> executeRenamePlaylist(plan)
                 CommandIntent.DELETE_PLAYLIST -> executeDeletePlaylist(plan)
@@ -1034,6 +1050,9 @@ class CommandEngine(
         plan: CommandPlan,
         onProgress: (String) -> Unit
     ): CommandPreparationOutcome {
+        if (plan.intent == CommandIntent.DOWNLOAD_ALBUM) {
+            return prepareAlbumDownload(plan, onProgress)
+        }
         val params = plan.params
         val playlistName = params.playlistName?.takeIf { it.isNotBlank() }
         var tracks: List<TrackEntity> = emptyList()
@@ -1078,11 +1097,99 @@ class CommandEngine(
         )
     }
 
+    private suspend fun prepareAlbumDownload(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandPreparationOutcome {
+        val artist = albumArtistFor(plan.params)
+        val names = requestedAlbumNames(plan.params)
+        if (artist.isBlank()) {
+            return CommandPreparationOutcome.Failed("Tell me which artist's albums to download.")
+        }
+        if (names.isEmpty()) {
+            return CommandPreparationOutcome.Failed(
+                "Tell me which albums to download, or ask me to show albums by $artist."
+            )
+        }
+        return try {
+            onProgress("Looking up albums by $artist…")
+            val known = albumCatalog.albumsByArtist(artist, limit = 100)
+            if (known.isEmpty()) {
+                return CommandPreparationOutcome.Failed("I couldn't find albums by $artist.")
+            }
+            val missing = ArrayList<String>()
+            val matched = ArrayList<CommandAlbum>()
+            for (name in names) {
+                val album = albumCatalog.findAlbum(artist, name, known)
+                if (album == null) {
+                    missing += name
+                } else if (matched.none { it.id == album.id }) {
+                    matched += album
+                }
+            }
+            if (matched.isEmpty()) {
+                return CommandPreparationOutcome.Failed(
+                    "I couldn't find ${missing.joinToString(", ") { "\"$it\"" }} by $artist."
+                )
+            }
+            if (missing.isNotEmpty()) {
+                return CommandPreparationOutcome.Failed(
+                    "I couldn't find ${missing.joinToString(", ") { "\"$it\"" }} by $artist."
+                )
+            }
+            if (matched.size > MAX_ALBUMS_PER_DOWNLOAD) {
+                return CommandPreparationOutcome.Failed(
+                    "I can download up to $MAX_ALBUMS_PER_DOWNLOAD albums at a time."
+                )
+            }
+            val prepared = ArrayList<PreparedAlbum>()
+            for (album in matched) {
+                onProgress("Reading the track list for \"${album.title}\"…")
+                val tracks = albumCatalog.albumTracks(album.id)
+                if (tracks.isNotEmpty()) {
+                    prepared += PreparedAlbum(album, tracks)
+                }
+            }
+            if (prepared.isEmpty()) {
+                return CommandPreparationOutcome.Failed(
+                    "I couldn't read the track list for those albums."
+                )
+            }
+            val totalTracks = prepared.sumOf { it.tracks.size }
+            if (totalTracks > MAX_ALBUM_TRACKS) {
+                return CommandPreparationOutcome.Failed(
+                    "That would be $totalTracks tracks. Choose fewer albums " +
+                        "(up to $MAX_ALBUM_TRACKS tracks at a time)."
+                )
+            }
+            val summary = if (prepared.size == 1) {
+                val album = prepared.first()
+                "Download \"${album.album.title}\" by ${album.album.artist} " +
+                    "(${album.tracks.size} tracks)?"
+            } else {
+                "Download ${prepared.size} albums by $artist ($totalTracks tracks)?"
+            }
+            CommandPreparationOutcome.Ready(
+                CommandPreparation.Albums(prepared, summary)
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Album lookup failed (${error.javaClass.simpleName})")
+            CommandPreparationOutcome.Failed(
+                "I couldn't reach the album catalog. Check your connection."
+            )
+        }
+    }
+
     private suspend fun executeDownload(
         plan: CommandPlan,
         preparation: CommandPreparation?,
         onProgress: (String) -> Unit
     ): CommandOutcome {
+        if (plan.intent == CommandIntent.DOWNLOAD_ALBUM) {
+            return executeAlbumDownload(plan, preparation, onProgress)
+        }
         val prepared = when (preparation) {
             is CommandPreparation.Tracks -> preparation
             else -> {
@@ -1095,6 +1202,13 @@ class CommandEngine(
                     ?: return CommandOutcome("I couldn't prepare that download.")
             }
         }
+        return executePreparedTracks(prepared, onProgress)
+    }
+
+    private suspend fun executePreparedTracks(
+        prepared: CommandPreparation.Tracks,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
         val tracks = materialize(prepared.tracks)
         if (tracks.isEmpty()) {
             return CommandOutcome("I couldn't find that track or playlist.")
@@ -1138,6 +1252,146 @@ class CommandEngine(
         return CommandOutcome(
             "Queued ${queuedIds.size} download${if (queuedIds.size == 1) "" else "s"}."
         )
+    }
+
+    private suspend fun executeAlbumDownload(
+        plan: CommandPlan,
+        preparation: CommandPreparation?,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        if (requestedAlbumNames(plan.params).isEmpty()) {
+            return executeListAlbums(plan, onProgress)
+        }
+        val albums = when (preparation) {
+            is CommandPreparation.Albums -> preparation.albums
+            else -> {
+                val result = prepareAlbumDownload(plan, onProgress)
+                when (result) {
+                    is CommandPreparationOutcome.Failed -> return CommandOutcome(result.message)
+                    is CommandPreparationOutcome.Ready ->
+                        (result.preparation as? CommandPreparation.Albums)?.albums
+                            ?: return CommandOutcome("I couldn't prepare those albums.")
+                }
+            }
+        }
+        val preparedTracks = ArrayList<PreparedTrack>()
+        val seen = HashSet<String>()
+        var skipped = 0
+        var total = 0
+        for (album in albums) {
+            for (track in album.tracks) {
+                total++
+                val item = resolveAlbumTrack(album.album, track, onProgress)
+                if (item == null) {
+                    skipped++
+                    continue
+                }
+                if (seen.add(trackKey(item))) {
+                    preparedTracks += item
+                }
+            }
+        }
+        if (preparedTracks.isEmpty()) {
+            return CommandOutcome("I couldn't match any tracks from those albums to a source.")
+        }
+        val outcome = executePreparedTracks(
+            CommandPreparation.Tracks(
+                tracks = preparedTracks,
+                lossless = false,
+                summary = ""
+            ),
+            onProgress
+        )
+        return if (skipped > 0) {
+            outcome.copy(
+                message = outcome.message + " Couldn't match $skipped of $total tracks."
+            )
+        } else {
+            outcome
+        }
+    }
+
+    private suspend fun resolveAlbumTrack(
+        album: CommandAlbum,
+        track: CommandAlbumTrack,
+        onProgress: (String) -> Unit
+    ): PreparedTrack? {
+        val title = track.title.trim()
+        if (title.isEmpty()) {
+            return null
+        }
+        val artists = LinkedHashSet<String>()
+        album.artist.trim().takeIf { it.isNotEmpty() }?.let { artists += it }
+        track.artist.trim().takeIf { it.isNotEmpty() }?.let { artists += it }
+        for (artist in artists) {
+            onProgress("Finding \"$title\" by $artist…")
+            val plan = CommandPlan(
+                intent = CommandIntent.DOWNLOAD,
+                params = CommandParams(
+                    artist = artist,
+                    title = title,
+                    query = "$artist $title"
+                ),
+                confidence = 1f
+            )
+            findLibraryMatches(plan).firstOrNull()?.let { return preparedFromTrack(it) }
+            val song = try {
+                searchPlayCandidates(plan, onProgress).firstOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Album track search failed (${error.javaClass.simpleName})")
+                null
+            }
+            if (song != null) {
+                return preparedFromSong(song)
+            }
+        }
+        return null
+    }
+
+    private suspend fun executeListAlbums(
+        plan: CommandPlan,
+        onProgress: (String) -> Unit
+    ): CommandOutcome {
+        val artist = albumArtistFor(plan.params)
+        if (artist.isBlank()) {
+            return CommandOutcome("Tell me which artist's albums you want to see.")
+        }
+        onProgress("Looking up albums by $artist…")
+        return try {
+            val albums = albumCatalog.albumsByArtist(artist)
+            if (albums.isEmpty()) {
+                CommandOutcome("I couldn't find albums by $artist.")
+            } else {
+                val name = albums.first().artist.ifBlank { artist }
+                CommandOutcome(
+                    message = "Found ${albums.size} albums by $name.",
+                    albums = albums,
+                    albumPrompt = "Albums by $name"
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Album listing failed (${error.javaClass.simpleName})")
+            CommandOutcome("I couldn't reach the album catalog. Check your connection.")
+        }
+    }
+
+    private fun albumArtistFor(params: CommandParams): String =
+        params.artist?.trim()?.takeIf { it.isNotEmpty() }
+            ?: params.query?.trim().orEmpty()
+
+    private fun requestedAlbumNames(params: CommandParams): List<String> {
+        val names = if (params.albums.isNotEmpty()) {
+            params.albums
+        } else {
+            listOfNotNull(params.album)
+        }
+        return names.map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals("all", ignoreCase = true) }
+            .distinctBy { MetadataNormalizer.normalizeTitle(it) }
     }
 
     private suspend fun downloadLossless(
@@ -2438,6 +2692,8 @@ class CommandEngine(
         const val MAX_PLAY_QUEUE_TRACKS = 40
         const val MAX_EXTERNAL_PLAY_TRACKS = 8
         const val MAX_CRUD_TRACKS = 50
+        const val MAX_ALBUMS_PER_DOWNLOAD = 8
+        const val MAX_ALBUM_TRACKS = 120
         const val MAX_RADIO_TRACKS = 25
         const val DEFAULT_ARTIST_TOP_COUNT = 20
         const val LIBRARY_MATCH_THRESHOLD = 0.55

@@ -632,6 +632,9 @@
     <string name="pm_command_clear_history">Clear command history</string>
     <string name="pm_command_confirm">Confirm</string>
     <string name="pm_command_cancel">Cancel</string>
+    <string name="pm_command_albums_by">Albums by %1$s</string>
+    <string name="pm_command_albums_hint">Tick the albums you want to download.</string>
+    <string name="pm_command_download_selected">Download selected (%1$d)</string>
     <string name="pm_command_need_input">Type or say a command first.</string>
     <string name="pm_command_voice_heard_low">I heard “%1$s”. Is that right? Edit it or tap Send.</string>
     <string name="pm_command_permission_needed">Microphone permission is needed for voice commands.</string>

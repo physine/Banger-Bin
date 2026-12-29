@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -61,13 +62,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.schabi.newpipe.R
+import org.schabi.newpipe.music.commands.CommandAlbum
 import org.schabi.newpipe.music.commands.CommandHistoryItem
 import org.schabi.newpipe.music.commands.CommandSource
 import org.schabi.newpipe.music.commands.CommandTranscriptSource
 import org.schabi.newpipe.music.commands.CommandVoiceRecognizer
 import org.schabi.newpipe.music.ui.viewmodel.CommandUiState
+import java.util.Locale
 
 private val COMMAND_EXAMPLES = listOf(
+    "show me albums from skepta",
+    "download skepta's konnichiwa album",
     "create a playlist of Frank Ocean and start playing it",
     "add Drake's Time Flies to playlist Gym",
     "rename playlist Gym to Cardio",
@@ -102,7 +107,8 @@ fun CommandSheet(
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
     deepseekTokensUsed: Long = 0L,
-    deepseekMonthlyTokenCap: Long = 0L
+    deepseekMonthlyTokenCap: Long = 0L,
+    onDownloadAlbums: (List<Int>) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -125,7 +131,8 @@ fun CommandSheet(
             onChoose = onChoose,
             onCancel = onCancel,
             deepseekTokensUsed = deepseekTokensUsed,
-            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap
+            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap,
+            onDownloadAlbums = onDownloadAlbums
         )
     }
 }
@@ -147,7 +154,8 @@ private fun CommandSheetContent(
     onChoose: (Int) -> Unit,
     onCancel: () -> Unit,
     deepseekTokensUsed: Long = 0L,
-    deepseekMonthlyTokenCap: Long = 0L
+    deepseekMonthlyTokenCap: Long = 0L,
+    onDownloadAlbums: (List<Int>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -333,6 +341,15 @@ private fun CommandSheetContent(
                         }
                     }
                 }
+            }
+
+            is CommandUiState.AlbumList -> {
+                AlbumPicker(
+                    artist = state.artist,
+                    albums = state.albums,
+                    onCancel = onCancel,
+                    onDownload = onDownloadAlbums
+                )
             }
 
             is CommandUiState.Choose -> {
@@ -559,6 +576,114 @@ private fun formatChoiceDuration(durationMs: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
+}
+
+@Composable
+private fun AlbumPicker(
+    artist: String,
+    albums: List<CommandAlbum>,
+    onCancel: () -> Unit,
+    onDownload: (List<Int>) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var selected by remember(albums) { mutableStateOf(setOf<Int>()) }
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = stringResource(R.string.pm_command_albums_by, artist),
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.onSurface
+    )
+    Spacer(Modifier.height(2.dp))
+    Text(
+        text = stringResource(R.string.pm_command_albums_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
+    )
+    Spacer(Modifier.height(8.dp))
+    albums.forEachIndexed { index, album ->
+        val checked = index in selected
+        val meta = albumMeta(album)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    selected = if (checked) selected - index else selected + index
+                }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { value ->
+                    selected = if (value) selected + index else selected - index
+                }
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp)
+            ) {
+                Text(
+                    text = album.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onCancel) {
+            Text(stringResource(R.string.pm_command_cancel))
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = { onDownload(selected.sorted().toList()) },
+            enabled = selected.isNotEmpty()
+        ) {
+            Text(stringResource(R.string.pm_command_download_selected, selected.size))
+        }
+    }
+}
+
+private fun albumMeta(album: CommandAlbum): String {
+    val year = album.releaseDate
+        ?.trim()
+        ?.take(4)
+        ?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    val type = album.recordType
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { raw ->
+            when (raw.lowercase(Locale.ROOT)) {
+                "album" -> "Album"
+                "ep" -> "EP"
+                "single" -> "Single"
+                "compile" -> "Album"
+                else -> raw.replaceFirstChar { it.uppercase(Locale.ROOT) }
+            }
+        }
+    return listOfNotNull(
+        album.artist.takeIf { it.isNotBlank() },
+        year,
+        type,
+        album.trackCount?.let { "$it tracks" }
+    ).joinToString(" · ")
 }
 
 @Composable

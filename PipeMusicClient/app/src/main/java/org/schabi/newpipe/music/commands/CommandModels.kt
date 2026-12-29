@@ -12,6 +12,8 @@ enum class CommandIntent(val aiAllowed: Boolean) {
     SEARCH(true),
     BIN_TRACK(true),
     DOWNLOAD(true),
+    LIST_ALBUMS(true),
+    DOWNLOAD_ALBUM(true),
     MIX(true),
     FILTER_LIBRARY(true),
     TAG(true),
@@ -72,6 +74,8 @@ data class CommandParams(
     val volumePercent: Int? = null,
     val lossless: Boolean = false,
     val album: String? = null,
+    /** Album titles named in the command; empty means show the artist's albums to choose from. */
+    val albums: List<String> = emptyList(),
     val era: String? = null,
     val playAfterCreate: Boolean = false,
     val newName: String? = null,
@@ -129,8 +133,35 @@ sealed interface CommandPreparation {
         val summary: String
     ) : CommandPreparation
 
+    data class Albums(
+        val albums: List<PreparedAlbum>,
+        val summary: String
+    ) : CommandPreparation
+
     data class Summary(val text: String) : CommandPreparation
 }
+
+/** Metadata-only album result from the catalog; tracks are resolved only when downloading. */
+data class CommandAlbum(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val releaseDate: String? = null,
+    val recordType: String? = null,
+    val artworkUrl: String? = null,
+    val trackCount: Int? = null
+)
+
+data class CommandAlbumTrack(
+    val title: String,
+    val artist: String = "",
+    val durationMs: Long = 0L
+)
+
+data class PreparedAlbum(
+    val album: CommandAlbum,
+    val tracks: List<CommandAlbumTrack>
+)
 
 sealed interface CommandPreparationOutcome {
     data class Ready(val preparation: CommandPreparation) : CommandPreparationOutcome
@@ -171,7 +202,9 @@ data class CommandOutcome(
     val openSearchServiceId: Int? = null,
     val libraryFilter: CommandLibraryFilter? = null,
     val choices: List<CommandChoice> = emptyList(),
-    val choicePrompt: String? = null
+    val choicePrompt: String? = null,
+    val albums: List<CommandAlbum> = emptyList(),
+    val albumPrompt: String? = null
 )
 
 /** JSON for the plan schema (also used for CommandHistory.planJson). */
@@ -231,6 +264,7 @@ object CommandPlanJson {
         .put("volumePercent", params.volumePercent ?: JSONObject.NULL)
         .put("lossless", params.lossless)
         .put("album", params.album ?: JSONObject.NULL)
+        .put("albums", JSONArray(params.albums))
         .put("era", params.era ?: JSONObject.NULL)
         .put("playAfterCreate", params.playAfterCreate)
         .put("newName", params.newName ?: JSONObject.NULL)
@@ -265,6 +299,7 @@ object CommandPlanJson {
             volumePercent = nullableInt(json, "volumePercent"),
             lossless = json.optBoolean("lossless", false),
             album = nullableString(json, "album"),
+            albums = stringList(json.optJSONArray("albums")),
             era = nullableString(json, "era"),
             playAfterCreate = json.optBoolean("playAfterCreate", false),
             newName = nullableString(json, "newName"),

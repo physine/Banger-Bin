@@ -290,17 +290,19 @@ speech button, recent commands, example chips and a settings gear.
   `add … to queue`, `clear the queue`, `bin this`/`delete this song`, `download this`,
   like/unlike, common `create playlist …` phrasings, `open`/`rename`/`delete playlist …`,
   `add … to playlist …`, `remove … from playlist …`, `add … to my library`,
-  `rename/change title|artist|album|genre …`, `make a … mix, no slowed`, library filters, tag
-  edits and `radio from this song`. It needs no network or API key.
+  `rename/change title|artist|album|genre …`, `show me albums from <artist>`,
+  `download <artist>'s <album> album` (including several named albums), `download albums by
+  <artist>`, `make a … mix, no slowed`, library filters, tag edits and `radio from this song`.
+  It needs no network or API key.
 - **DeepSeek planner**: commands the fast path cannot express go to the configured DeepSeek model.
   Only the command text and minimal context (current title/artist, source names, canonical genres
   and an empty plugin list) are sent. The model must return strict JSON with an allowlisted intent,
   canonical genre/version vocabularies and confidence; invalid plans are rejected. The planner
   respects the DeepSeek monthly token cap and records usage. Without a key or with the parser
   disabled, the sheet shows that the command needs the AI parser. The extended schema covers
-  arbitrary artist playlists, create-and-play, playlist CRUD and song CRUD, so phrasing that the
-  local fast path does not recognize is still mapped to a validated operation rather than only
-  generic search.
+  arbitrary artist playlists, create-and-play, playlist CRUD, song CRUD and album
+  listing/downloads, so phrasing that the local fast path does not recognize is still mapped to a
+  validated operation rather than only generic search.
 - **Confirmation**: create-playlist, mix, bin/delete-track, delete-playlist and lossless/batch
   download actions show a preview with the resolved track count or target before running. The
   sheet displays progress (“Searching Mallgrab…”, “Creating …”) and can be cancelled. A settings
@@ -332,6 +334,14 @@ speech button, recent commands, example chips and a settings gear.
 - **Song CRUD**: add a song from search, edit title/artist/album/genre/version tags/favorite,
   and delete (bin) a song. Edits and deletions show previews when confirmation is enabled or the
   AI is unsure; supported changes and Undo restore the previous metadata.
+- **Album browsing and downloads**: `show me albums from Skepta` opens a tickable album list in
+  the command sheet; selecting albums and tapping **Download selected** resolves every track
+  through local search and the normal extractor/download queue. `download Skepta's Konnichiwa
+  album` and multiple named albums (`…'s Konnichiwa and Ignorance Is Bliss albums`) show a
+  preview with album/track counts first. Album metadata comes from Deezer's public catalog
+  (artist → albums → track list); no audio is uploaded, and each track still becomes a normal
+  Room track only when the download is queued. Commands are capped at 8 albums / 120 tracks at a
+  time and report any track that could not be matched.
 - **Downloads and binning**: `download this` reuses the normal WorkManager/path-template pipeline;
   `download the flac` / lossless upgrade checks the library and searches Bandcamp for a matching
   lossless source. `bin this and download the flac` confirms, removes the track from the library,

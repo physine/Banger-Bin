@@ -17,6 +17,69 @@ class CommandLocalParserTest {
     }
 
     @Test
+    fun `show me albums from an artist`() {
+        val result = plan("show me albums from skepta")
+        assertEquals(CommandIntent.LIST_ALBUMS, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertTrue(result.params.albums.isEmpty())
+        assertFalse(result.requiresConfirmation)
+    }
+
+    @Test
+    fun `what albums does an artist have`() {
+        val result = plan("what albums does skepta have")
+        assertEquals(CommandIntent.LIST_ALBUMS, result.intent)
+        assertEquals("skepta", result.params.artist)
+    }
+
+    @Test
+    fun `download a named artist album`() {
+        val result = plan("download skepta's konnichiwa album")
+        assertEquals(CommandIntent.DOWNLOAD_ALBUM, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertEquals(listOf("konnichiwa"), result.params.albums)
+    }
+
+    @Test
+    fun `download multiple named artist albums`() {
+        val result = plan("download skepta's konnichiwa and ignorance is bliss albums")
+        assertEquals(CommandIntent.DOWNLOAD_ALBUM, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertEquals(listOf("konnichiwa", "ignorance is bliss"), result.params.albums)
+    }
+
+    @Test
+    fun `download artist albums without names shows picker`() {
+        val result = plan("download albums by skepta")
+        assertEquals(CommandIntent.DOWNLOAD_ALBUM, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertTrue(result.params.albums.isEmpty())
+    }
+
+    @Test
+    fun `download all artist albums shows picker`() {
+        val result = plan("download all albums by skepta")
+        assertEquals(CommandIntent.DOWNLOAD_ALBUM, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertTrue(result.params.albums.isEmpty())
+    }
+
+    @Test
+    fun `possessive artist albums list`() {
+        val result = plan("show me skepta's albums")
+        assertEquals(CommandIntent.LIST_ALBUMS, result.intent)
+        assertEquals("skepta", result.params.artist)
+    }
+
+    @Test
+    fun `download album title by artist`() {
+        val result = plan("download the album konnichiwa by skepta")
+        assertEquals(CommandIntent.DOWNLOAD_ALBUM, result.intent)
+        assertEquals("skepta", result.params.artist)
+        assertEquals(listOf("konnichiwa"), result.params.albums)
+    }
+
+    @Test
     fun `create artist top songs`() {
         val result = plan("create a playlist of Mallgrab's top songs")
         assertEquals(CommandIntent.CREATE_PLAYLIST, result.intent)

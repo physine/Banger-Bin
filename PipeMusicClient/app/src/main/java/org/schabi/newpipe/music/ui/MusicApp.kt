@@ -1475,7 +1475,8 @@ fun MusicApp(
                 commandViewModel.reset()
             },
             deepseekTokensUsed = deepseekTokensUsed,
-            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap
+            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap,
+            onDownloadAlbums = commandViewModel::downloadAlbums
         )
     }
 }

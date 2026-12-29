@@ -54,15 +54,19 @@ class CommandAiPlanner(
             )
             appendLine(
                 """{"intent":"CREATE_PLAYLIST|PLAY|QUEUE|SEARCH|BIN_TRACK|DELETE_TRACK|""" +
-                    """DOWNLOAD|MIX|FILTER_LIBRARY|TAG|RADIO|SLEEP_TIMER|OPEN_PLAYLIST|""" +
-                    """RENAME_PLAYLIST|DELETE_PLAYLIST|ADD_TO_PLAYLIST|REMOVE_FROM_PLAYLIST|""" +
-                    """ADD_TRACK|EDIT_TRACK|UNKNOWN","params":{"""
+                    """DOWNLOAD|LIST_ALBUMS|DOWNLOAD_ALBUM|MIX|FILTER_LIBRARY|TAG|RADIO|""" +
+                    """SLEEP_TIMER|OPEN_PLAYLIST|RENAME_PLAYLIST|DELETE_PLAYLIST|""" +
+                    """ADD_TO_PLAYLIST|REMOVE_FROM_PLAYLIST|ADD_TRACK|EDIT_TRACK|UNKNOWN",""" +
+                    """"params":{"""
             )
             appendLine(
                 """"playlistName":"string|null","artist":"string|null","title":"string|null","""
             )
             appendLine(
-                """"genre":"string|null","versionTags":["Slowed"],"source":"YOUTUBE|SOUNDCLOUD|"""
+                """"album":"string|null","albums":["album title"],"genre":"string|null","""
+            )
+            appendLine(
+                """"versionTags":["Slowed"],"source":"YOUTUBE|SOUNDCLOUD|"""
             )
             appendLine(
                 """BANDCAMP|LOCAL|null","durationMinutes":0,"trackCount":0,"mood":"gym|focus|sleep|"""
@@ -125,6 +129,11 @@ class CommandAiPlanner(
             appendLine("- PLAY/QUEUE/SEARCH: set query/artist/title, versionTags, source, shuffle " +
                 "and queueNext when the wording asks for them. For an album, use query " +
                 "\"album <name>\".")
+            appendLine("- LIST_ALBUMS: set artist for \"show me albums by X\" / \"what albums " +
+                "does X have\". DOWNLOAD_ALBUM: set artist and albums to every album title the " +
+                "user named (one or several, e.g. [\"Konnichiwa\", \"Ignorance Is Bliss\"]). " +
+                "If they ask to download an artist's albums without naming any, set artist and " +
+                "leave albums empty so the app shows the tickable album list.")
         }
         val user = JSONObject()
             .put("command", raw)

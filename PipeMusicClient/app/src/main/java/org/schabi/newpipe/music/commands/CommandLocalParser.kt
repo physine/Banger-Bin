@@ -25,6 +25,7 @@ class CommandLocalParser {
             ?: parseVolume(lower, original)
             ?: parsePlaybackControl(lower, original)
             ?: parseLike(lower, original)
+            ?: parseAlbumCommands(normalized, original)
             ?: parseBinOrDownload(normalized, lower, original)
             ?: parseRadio(normalized, lower, original)
             ?: parsePlaylistCrud(normalized, lower, original)
@@ -123,6 +124,106 @@ class CommandLocalParser {
         Regex("^unlike( this| this song| current| current track| it)?$").matches(lower) ->
             plan(CommandIntent.UNLIKE, CommandParams(query = "current"), raw)
         else -> null
+    }
+
+    private fun parseAlbumCommands(
+        normalized: String,
+        raw: String
+    ): CommandPlan? {
+        val listPatterns = listOf(
+            Regex("(?i)^(?:show|list|display|find|give)(?:\\s+me)?(?:\\s+(?:a\\s+list\\s+of|all|the))?\\s+albums?\\s+(?:from|by)\\s+(.+)$"),
+            Regex("(?i)^(?:show|list|display|find|give)(?:\\s+me)?(?:\\s+(?:all|the))?\\s+(.+?)'s\\s+albums?$"),
+            Regex("(?i)^(?:what|which)\\s+albums?\\s+(?:does|do|has|have)\\s+(.+?)(?:\\s+(?:have|released|made|got))?$"),
+            Regex("(?i)^albums?\\s+(?:from|by)\\s+(.+)$")
+        )
+        for (regex in listPatterns) {
+            val match = regex.find(normalized) ?: continue
+            val artist = albumArtist(match.groupValues[1])
+            if (artist.isNotBlank()) {
+                return plan(CommandIntent.LIST_ALBUMS, CommandParams(artist = artist), raw)
+            }
+        }
+        Regex("(?i)^(?:show|list|display|find|give)(?:\\s+me)?\\s+(.+?)\\s+albums?$")
+            .find(normalized)?.let { match ->
+                val artist = albumArtist(match.groupValues[1])
+                if (artist.isNotBlank() &&
+                    !artist.equals("all", ignoreCase = true) &&
+                    !artist.equals("my", ignoreCase = true)
+                ) {
+                    return plan(CommandIntent.LIST_ALBUMS, CommandParams(artist = artist), raw)
+                }
+            }
+
+        val listMode = listOf(
+            Regex("(?i)^(?:download|grab|get|save)\\s+(.+?)'s\\s+(?:all\\s+)?albums?$"),
+            Regex("(?i)^(?:download|grab|get|save)\\s+(?:all\\s+)?albums?\\s+(?:from|by)\\s+(.+)$")
+        )
+        for (regex in listMode) {
+            val match = regex.find(normalized) ?: continue
+            val artist = albumArtist(match.groupValues[1])
+            if (artist.isNotBlank()) {
+                return plan(
+                    CommandIntent.DOWNLOAD_ALBUM,
+                    CommandParams(artist = artist),
+                    raw
+                )
+            }
+        }
+
+        val named = listOf(
+            Regex("(?i)^(?:download|grab|get|save)\\s+(.+?)'s\\s+(.+?)\\s+albums$") to true,
+            Regex("(?i)^(?:download|grab|get|save)\\s+(.+?)'s\\s+album\\s+(.+)$") to false,
+            Regex("(?i)^(?:download|grab|get|save)\\s+(.+?)'s\\s+(.+?)\\s+album$") to false,
+            Regex("(?i)^(?:download|grab|get|save)\\s+(?:the\\s+)?albums\\s+(.+?)\\s+by\\s+(.+)$") to true,
+            Regex("(?i)^(?:download|grab|get|save)\\s+(?:the\\s+)?album\\s+(.+?)\\s+by\\s+(.+)$") to false
+        )
+        for ((regex, splitNames) in named) {
+            val match = regex.find(normalized) ?: continue
+            val possessive = regex.pattern.contains("'s")
+            val artist = albumArtist(
+                if (possessive) match.groupValues[1] else match.groupValues[2]
+            )
+            val names = parseAlbumNames(
+                if (possessive) match.groupValues[2] else match.groupValues[1],
+                split = splitNames
+            )
+            if (artist.isNotBlank() && names.isNotEmpty()) {
+                return plan(
+                    CommandIntent.DOWNLOAD_ALBUM,
+                    CommandParams(artist = artist, albums = names),
+                    raw
+                )
+            }
+            if (artist.isNotBlank()) {
+                return plan(
+                    CommandIntent.DOWNLOAD_ALBUM,
+                    CommandParams(artist = artist),
+                    raw
+                )
+            }
+        }
+        return null
+    }
+
+    private fun albumArtist(value: String): String =
+        cleanTarget(value)
+            .removeSuffix("'s")
+            .replace(Regex("(?i)^\\s*all\\s+"), "")
+            .trim()
+
+    private fun parseAlbumNames(value: String, split: Boolean): List<String> {
+        val cleaned = cleanTarget(value)
+            .replace(Regex("(?i)\\s+albums?$"), "")
+            .trim()
+        if (cleaned.equals("all", ignoreCase = true)) {
+            return emptyList()
+        }
+        if (!split) {
+            return listOf(cleaned).filter { it.isNotBlank() }
+        }
+        return cleaned.split(Regex("(?i)\\s*,\\s*|\\s+and\\s+"))
+            .map { part -> cleanTarget(part.replace(Regex("(?i)\\s+albums?$"), "")) }
+            .filter { it.isNotBlank() }
     }
 
     private fun parseBinOrDownload(

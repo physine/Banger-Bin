@@ -30,6 +30,7 @@ class CommandPlanJsonTest {
                 repeatMode = "ONE",
                 volumePercent = 40,
                 album = "Views",
+                albums = listOf("Konnichiwa", "Ignorance Is Bliss"),
                 era = "2016",
                 playAfterCreate = true,
                 newName = "Cardio",
@@ -63,6 +64,19 @@ class CommandPlanJsonTest {
             params = CommandParams(playlistName = "Gym")
         )
         assertNotNull(CommandPlanJson.decode(CommandPlanJson.encode(deletePlaylist), aiOnly = true))
+        val listAlbums = CommandPlan(
+            intent = CommandIntent.LIST_ALBUMS,
+            params = CommandParams(artist = "Skepta")
+        )
+        assertNotNull(CommandPlanJson.decode(CommandPlanJson.encode(listAlbums), aiOnly = true))
+        val downloadAlbum = CommandPlan(
+            intent = CommandIntent.DOWNLOAD_ALBUM,
+            params = CommandParams(
+                artist = "Skepta",
+                albums = listOf("Konnichiwa")
+            )
+        )
+        assertNotNull(CommandPlanJson.decode(CommandPlanJson.encode(downloadAlbum), aiOnly = true))
     }
 
     @Test
