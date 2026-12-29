@@ -127,8 +127,15 @@ Both are WorkManager foreground workers so they survive leaving the screen:
   `files/music` (using the configured audio template and per-playlist/channel rule) or into a
   user-picked SAF tree (`{source}/{artist}/{album}/{title}` by default). The selected stream suffix
   is preserved; FFmpeg is used only to extract/remux with `-c:a copy`. Status including final
-  path/URI, size and bitrate is written to the `Track` row, so the UI observes Room. Retry,
-  cancel and duplicate suppression are handled by WorkManager + the row state.
+  path/URI, size and bitrate is written to the `Track` row, so the UI observes Room.
+- A playlist batch is one worker with a `track_ids` list, appended to the unique
+  `pipemusic-download-batch` chain and processed sequentially. Per-song failures and cancels are
+  recorded in Room and the batch continues. Each worker is tagged per track; on startup
+  `reconcileActiveDownloads` turns rows whose WorkManager work no longer exists into retryable
+  interrupted failures, and cancellation cleanup writes under `NonCancellable` so a stopped
+  coroutine cannot leave a row stuck at “Downloading 0%”. Single-song downloads still use one
+  per-track worker. Retry, cancel and duplicate suppression are handled by WorkManager + the row
+  state.
 - `LocalImportWorker` scans a SAF tree with `FolderScanner` and indexes audio documents in place.
   Nothing is copied: the document URI is stored in `mediaUri`, metadata and embedded artwork are
   read through `MediaMetadataRetriever.setDataSource(context, uri)`, and only the artwork thumbnail

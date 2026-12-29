@@ -83,9 +83,13 @@ GitHub sync, supported services, open source licences and version information.
 
 ## Downloads
 
-Downloads run as foreground work and survive leaving the screen. Progress, cancel and retry are
-shown in the downloads sheet. When a service exposes a direct audio stream, the original container
-and codec are kept; otherwise the audio track is extracted or remuxed with FFmpeg using stream copy
+Downloads run as foreground work and survive leaving the screen. A playlist or other batch is
+downloaded by one worker song after song, so Android is not asked to start dozens of foreground
+workers at once; cancelling one song skips just that song. Progress, cancel and retry are shown in
+the downloads sheet. If a process death or a stopped worker leaves a row stuck as queued or
+downloading, opening the app checks WorkManager and turns the orphaned row into a retryable
+“interrupted” failure. When a service exposes a direct audio stream, the original container and
+codec are kept; otherwise the audio track is extracted or remuxed with FFmpeg using stream copy
 (`-c:a copy`). Audio is never re-encoded.
 
 Files are staged and then committed using the configured audio template, for example
@@ -97,7 +101,7 @@ characters, reserved Windows names, trailing dots, length and traversal; collisi
 Per-playlist rules (set on the playlist or in Download paths) beat per-playlist-name rules, which
 beat per-channel rules, which beat the global audio template. With **Ask where to download**
 enabled, a single song opens the system folder picker once; a playlist or other batch opens it
-once and every queued worker writes into that same SAF tree. Downloads stay in app-private
+once and the queued batch writes into that same SAF tree. Downloads stay in app-private
 `files/music` (and artwork in `files/artwork`) unless a SAF folder was picked. Retry after a batch
 may fall back to the channel/global rule because the playlist context is not persisted on the
 track.

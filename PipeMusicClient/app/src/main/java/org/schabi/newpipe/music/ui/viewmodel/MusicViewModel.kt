@@ -164,6 +164,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val services: List<MusicService> = MusicGraph.search.services
 
+    init {
+        // A killed process or a stopped worker can leave Track rows saying "Downloading 0%".
+        // Check WorkManager's actual work on startup and turn only truly orphaned rows into
+        // retryable failures.
+        scope.launch {
+            runCatching { AudioDownloadWorker.reconcileActiveDownloads(appContext) }
+                .onFailure {
+                    Log.w(
+                        "MusicDownload",
+                        "Download state reconciliation failed (${it.javaClass.simpleName})"
+                    )
+                }
+        }
+    }
+
     private val _search = MutableStateFlow(
         SearchUiState(
             serviceId = MusicGraph.preferences.preferredService.value
@@ -768,14 +783,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             pending.forEach { track ->
                 repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
-                AudioDownloadWorker.enqueue(
-                    context = context,
-                    trackId = track.id,
-                    treeUri = treeUri,
-                    playlistId = localPlaylistId,
-                    playlistName = playlistName
-                )
             }
+            AudioDownloadWorker.enqueueBatch(
+                context = context,
+                trackIds = pending.map { it.id },
+                treeUri = treeUri,
+                playlistId = localPlaylistId,
+                playlistName = playlistName
+            )
             onQueued(pending.size)
         }
     }
@@ -802,14 +817,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             pending.forEach { track ->
                 repository.setDownloadState(track.id, DOWNLOAD_QUEUED, 0, null)
-                AudioDownloadWorker.enqueue(
-                    context = context,
-                    trackId = track.id,
-                    treeUri = treeUri,
-                    playlistId = playlistId,
-                    playlistName = playlistName
-                )
             }
+            AudioDownloadWorker.enqueueBatch(
+                context = context,
+                trackIds = pending.map { it.id },
+                treeUri = treeUri,
+                playlistId = playlistId,
+                playlistName = playlistName
+            )
             onQueued(pending.size)
         }
     }
