@@ -380,7 +380,7 @@ fun PlaylistDetailScreen(
         if (failedTracks.isNotEmpty()) {
             item {
                 FailedDownloadsPanel(
-                    failedCount = failedTracks.size,
+                    failedTitles = failedTracks.map { it.title },
                     onRetry = { onRetryFailed(failedTracks) },
                     onDelete = { deleteFailedDialog = true }
                 )

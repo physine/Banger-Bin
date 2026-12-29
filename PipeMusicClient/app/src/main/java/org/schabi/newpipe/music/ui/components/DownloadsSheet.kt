@@ -106,7 +106,7 @@ fun DownloadsSheet(
             if (failedTracks.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 FailedDownloadsPanel(
-                    failedCount = failedTracks.size,
+                    failedTitles = failedTracks.map { it.title },
                     onRetry = { onRetryFailed(failedTracks) },
                     onDelete = { confirmDeleteFailed = true }
                 )

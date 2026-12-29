@@ -2,6 +2,7 @@ package org.schabi.newpipe.music.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -32,18 +34,21 @@ import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 
 /**
- * A small panel for acting on every failed download at once. Shown in the downloads sheet and on a
- * playlist page once it has failed tracks. The songs themselves stay in the library and playlists;
- * the delete action only clears their failure state.
+ * A small panel for acting on every failed download at once, including the failed song titles.
+ * Shown in the downloads sheet and on a playlist page once it has failed tracks. The songs
+ * themselves stay in the library; callers decide whether Delete clears the failure state (the
+ * downloads sheet) or removes the songs from the current playlist (a playlist page).
  */
 @Composable
 fun FailedDownloadsPanel(
-    failedCount: Int,
+    failedTitles: List<String>,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxVisibleTitles: Int = 5
 ) {
     val colors = MaterialTheme.colorScheme
+    val visibleTitles = failedTitles.take(maxVisibleTitles)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -52,10 +57,44 @@ fun FailedDownloadsPanel(
             .padding(12.dp)
     ) {
         Text(
-            text = stringResource(R.string.pm_downloads_failed_count, failedCount),
+            text = stringResource(R.string.pm_downloads_failed_count, failedTitles.size),
             style = MaterialTheme.typography.titleSmall,
             color = colors.error
         )
+        if (visibleTitles.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                visibleTitles.forEach { title ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.error.copy(alpha = 0.75f))
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (failedTitles.size > visibleTitles.size) {
+                    Text(
+                        text = stringResource(
+                            R.string.pm_downloads_failed_more,
+                            failedTitles.size - visibleTitles.size
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 11.dp)
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(

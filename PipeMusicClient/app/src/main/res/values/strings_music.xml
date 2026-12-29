@@ -268,6 +268,7 @@
     <string name="pm_downloads_title">Downloads</string>
     <string name="pm_downloads_subtitle">%1$d active · %2$d completed</string>
     <string name="pm_downloads_failed_count">%1$d failed downloads</string>
+    <string name="pm_downloads_failed_more">+%1$d more</string>
     <string name="pm_downloads_retry_failed">Retry all</string>
     <string name="pm_downloads_delete_failed">Delete all</string>
     <string name="pm_downloads_delete_failed_title">Delete failed downloads?</string>
@@ -445,7 +446,7 @@
     <string name="pm_local_file_missing">File unavailable — rescan its folder</string>
     <string name="pm_playback_error_missing_file">This local file is no longer available. Rescan its folder in Library.</string>
     <string name="pm_delete_selected_message_inplace">Remove the %1$d selected songs from your library? Local files on your device will not be deleted.</string>
-    <string name="pm_profile_note_inplace">Local folders are indexed in place; their files are never copied or deleted by the app. Downloaded audio follows your download template and is removed when the app is uninstalled.</string>
+    <string name="pm_profile_note_inplace">Local folders are indexed in place; their files are never copied or deleted by the app. Downloads follow your template and are saved in app-private storage by default, or in the folder you choose when "Ask where to download" is on.</string>
 
     <!-- Phase 1: source quality and priority -->
     <string name="pm_source_local">Local</string>
@@ -477,7 +478,7 @@
     <string name="pm_download_template_invalid_unknown">Unknown placeholder. Allowed: {source} {artist} {album} {title} {playlist} {channel}.</string>
     <string name="pm_download_template_invalid_unsafe">A template segment cannot be . or .. .</string>
     <string name="pm_download_ask_where">Ask where to download</string>
-    <string name="pm_download_ask_where_sub">Choose a folder for single songs, or once for a whole playlist</string>
+    <string name="pm_download_ask_where_sub">Off: saved in app-private storage. On: choose a folder for single songs, or once for a whole playlist</string>
     <string name="pm_download_rules_title">Per-playlist and per-channel rules</string>
     <string name="pm_download_rules_desc">Override the audio template for a playlist or channel. Clear a field to remove its rule.</string>
     <string name="pm_download_rule_playlist">Playlist: %1$s</string>
