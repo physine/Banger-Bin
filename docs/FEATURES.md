@@ -1,7 +1,8 @@
 # Features and Usage
 
-PipeMusic is a music player. Video playback, subscriptions, comments and channel pages are not
-part of the product UI.
+Banger Bin is the personal app name for this PipeMusic fork: a music player whose project, package
+and sync format keep the PipeMusic names for compatibility and attribution. Video playback,
+subscriptions, comments and channel pages are not part of the product UI.
 
 Screenshots of the main screens are stored in [`images/screenshots`](images/screenshots); the
 [project README](../README.md#screenshots) shows them as a gallery.

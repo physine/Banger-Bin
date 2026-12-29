@@ -2,16 +2,17 @@
 
 ## General
 
-### Is PipeMusic affiliated with PipePipe or NewPipe?
+### Is Banger Bin affiliated with PipeMusic, PipePipe or NewPipe?
 
-No. PipeMusic is an independent fork of PipePipe, which is itself a fork of NewPipe. Upstream
-copyright notices and the GPL-3.0 licence are preserved.
+No. Banger Bin is a personal app name for a fork of PipeMusic. PipeMusic is an independent fork of
+PipePipe, which is itself a fork of NewPipe. Upstream copyright notices and the GPL-3.0 licence are
+preserved. The project, package, sync format and update channel still use the PipeMusic names.
 
 ### Why is the application ID still `InfinityLoop1309.NewPipeEnhanced`?
 
 Changing it would break the existing update channel and make already downloaded data invisible to
 the app. The ID and the `org.schabi.newpipe` package namespace are compatibility details, not the
-product name. The app is labelled **PipeMusic**.
+product name. The app is labelled **Banger Bin**.
 
 ### Why does the release contain a debug APK?
 
@@ -36,7 +37,7 @@ service keeps rejecting the request, wait and retry, or download the track for o
 ### The notification disappeared
 
 Android may kill background services on devices with aggressive battery optimisation. Exempt
-PipeMusic from battery optimisation in the system settings.
+Banger Bin from battery optimisation in the system settings.
 
 ### Bluetooth or headset buttons do not work
 
