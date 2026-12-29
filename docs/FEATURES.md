@@ -55,6 +55,12 @@ Shuffle. Genres are read from embedded local-file tags and from genre words in o
 (Bandcamp, SoundCloud, YouTube keywords); every song also has **Edit genres** in its ⋮ menu, which
 replaces the song's genres manually. Genres with no remaining songs are hidden.
 
+Every song listing — Library lists and Folders, playlist pages, Liked Songs, artist/genre pages,
+Downloads and Add songs — has a genre chip row. Its options are limited to genres actually
+attached to songs in that listing, with **All genres** first; picking a genre filters the visible
+songs, and Play all / Shuffle / tapping a song follow the filtered list. A list whose songs have no
+genre labels says **No genres in this list** rather than offering genres from elsewhere.
+
 <img src="images/screenshots/03-library.png" width="260" alt="Library screen">
 
 ### Playlists

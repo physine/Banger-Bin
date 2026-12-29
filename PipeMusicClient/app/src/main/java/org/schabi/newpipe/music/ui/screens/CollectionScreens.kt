@@ -36,6 +36,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +60,12 @@ import org.schabi.newpipe.music.data.library.allTracks
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.ui.components.Artwork
 import org.schabi.newpipe.music.ui.components.EmptyState
+import org.schabi.newpipe.music.ui.components.GenreFilterRow
 import org.schabi.newpipe.music.ui.components.SectionTitle
 import org.schabi.newpipe.music.ui.components.SongRow
+import org.schabi.newpipe.music.ui.components.filterTracksByGenre
+import org.schabi.newpipe.music.ui.components.genresInTracks
+import org.schabi.newpipe.music.ui.components.resolveGenreFilter
 import org.schabi.newpipe.music.ui.formatTotalDuration
 
 @Composable
@@ -68,9 +76,11 @@ fun ArtistDetailScreen(
     onPlayAll: (List<TrackEntity>) -> Unit,
     onShuffle: (List<TrackEntity>) -> Unit,
     onPlayTrack: (List<TrackEntity>, Int) -> Unit,
-    onTrackMore: (TrackEntity) -> Unit
+    onTrackMore: (TrackEntity) -> Unit,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val context = LocalContext.current
+    var genreFilter by remember { mutableStateOf<String?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -91,7 +101,14 @@ fun ArtistDetailScreen(
             }
         } else {
             val songs = detail.allTracks
-            val tracks = songs.map { it.track }
+            val baseTracks = songs.map { it.track }
+            val availableGenres = remember(baseTracks, genresByTrack) {
+                genresInTracks(baseTracks, genresByTrack)
+            }
+            val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+            val tracks = remember(baseTracks, genresByTrack, selectedGenre) {
+                filterTracksByGenre(baseTracks, genresByTrack, selectedGenre)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -113,13 +130,21 @@ fun ArtistDetailScreen(
                             title = detail.artist.name,
                             subtitle = stringResource(
                                 R.string.pm_playlist_summary,
-                                tracks.size,
-                                formatTotalDuration(context, tracks.sumOf { it.durationMs })
+                                baseTracks.size,
+                                formatTotalDuration(context, baseTracks.sumOf { it.durationMs })
                             ),
                             icon = Icons.Rounded.Person,
                             enabled = tracks.isNotEmpty(),
                             onPlayAll = { onPlayAll(tracks) },
                             onShuffle = { onShuffle(tracks) }
+                        )
+                    }
+                    item {
+                        GenreFilterRow(
+                            availableGenres = availableGenres,
+                            selectedGenre = selectedGenre,
+                            onSelectGenre = { genreFilter = it },
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                     if (detail.albums.isNotEmpty()) {
@@ -137,7 +162,7 @@ fun ArtistDetailScreen(
                             modifier = Modifier.padding(top = 12.dp)
                         )
                     }
-                    if (songs.isEmpty()) {
+                    if (tracks.isEmpty()) {
                         item {
                             EmptyState(
                                 title = stringResource(R.string.pm_artist_no_songs_title),
@@ -146,13 +171,13 @@ fun ArtistDetailScreen(
                             )
                         }
                     } else {
-                        itemsIndexed(songs, key = { _, song -> song.track.id }) { index, song ->
+                        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
                             SongRow(
-                                track = song.track,
-                                isCurrent = player.current?.id == song.track.id,
+                                track = track,
+                                isCurrent = player.current?.id == track.id,
                                 isPlaying = player.isPlaying,
                                 onClick = { onPlayTrack(tracks, index) },
-                                onMore = { onTrackMore(song.track) }
+                                onMore = { onTrackMore(track) }
                             )
                         }
                     }
@@ -171,9 +196,11 @@ fun GenreDetailScreen(
     onPlayAll: (List<TrackEntity>) -> Unit,
     onShuffle: (List<TrackEntity>) -> Unit,
     onPlayTrack: (List<TrackEntity>, Int) -> Unit,
-    onTrackMore: (TrackEntity) -> Unit
+    onTrackMore: (TrackEntity) -> Unit,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val context = LocalContext.current
+    var genreFilter by remember { mutableStateOf<String?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -193,7 +220,14 @@ fun GenreDetailScreen(
                 CircularProgressIndicator()
             }
         } else {
-            val tracks = detail.tracks.map { it.track }
+            val baseTracks = detail.tracks.map { it.track }
+            val availableGenres = remember(baseTracks, genresByTrack) {
+                genresInTracks(baseTracks, genresByTrack)
+            }
+            val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+            val tracks = remember(baseTracks, genresByTrack, selectedGenre) {
+                filterTracksByGenre(baseTracks, genresByTrack, selectedGenre)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -215,13 +249,21 @@ fun GenreDetailScreen(
                             title = detail.genre.name,
                             subtitle = stringResource(
                                 R.string.pm_playlist_summary,
-                                tracks.size,
-                                formatTotalDuration(context, tracks.sumOf { it.durationMs })
+                                baseTracks.size,
+                                formatTotalDuration(context, baseTracks.sumOf { it.durationMs })
                             ),
                             icon = Icons.Rounded.MusicNote,
                             enabled = tracks.isNotEmpty(),
                             onPlayAll = { onPlayAll(tracks) },
                             onShuffle = { onShuffle(tracks) }
+                        )
+                    }
+                    item {
+                        GenreFilterRow(
+                            availableGenres = availableGenres,
+                            selectedGenre = selectedGenre,
+                            onSelectGenre = { genreFilter = it },
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                     if (detail.topArtists.isNotEmpty()) {

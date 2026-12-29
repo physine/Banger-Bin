@@ -80,8 +80,12 @@ import org.schabi.newpipe.music.ui.components.DeleteFailedDownloadsDialog
 import org.schabi.newpipe.music.ui.components.DownloadLengthDialog
 import org.schabi.newpipe.music.ui.components.EmptyState
 import org.schabi.newpipe.music.ui.components.FailedDownloadsPanel
+import org.schabi.newpipe.music.ui.components.GenreFilterRow
 import org.schabi.newpipe.music.ui.components.PartGroupRow
 import org.schabi.newpipe.music.ui.components.SongRow
+import org.schabi.newpipe.music.ui.components.filterTracksByGenre
+import org.schabi.newpipe.music.ui.components.genresInTracks
+import org.schabi.newpipe.music.ui.components.resolveGenreFilter
 import org.schabi.newpipe.music.ui.components.trackEntries
 import org.schabi.newpipe.music.ui.formatTotalDuration
 
@@ -110,7 +114,8 @@ fun PlaylistDetailScreen(
     linkedSourceName: String? = null,
     lastSyncedAt: Long = 0L,
     syncingLinked: Boolean = false,
-    onSyncLinked: (() -> Unit)? = null
+    onSyncLinked: (() -> Unit)? = null,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -126,14 +131,22 @@ fun PlaylistDetailScreen(
     var query by rememberSaveable(playlist?.id) { mutableStateOf("") }
     var sort by rememberSaveable(playlist?.id) { mutableStateOf(PlaylistSort.CUSTOM) }
     var reversed by rememberSaveable(playlist?.id) { mutableStateOf(false) }
+    var genreFilter by rememberSaveable(playlist?.id) { mutableStateOf<String?>(null) }
     val cover = tracks.firstOrNull()?.let { it.artworkUri ?: it.thumbnailUrl }
     // Play all, shuffle and tapping a song follow what is on screen.
     val shown = remember(tracks, query, sort, reversed) {
         PlaylistOrder.apply(tracks, query, sort, reversed)
     }
+    val availableGenres = remember(shown, genresByTrack) {
+        genresInTracks(shown, genresByTrack)
+    }
+    val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+    val visible = remember(shown, genresByTrack, selectedGenre) {
+        filterTracksByGenre(shown, genresByTrack, selectedGenre)
+    }
     var expanded by remember { mutableStateOf(setOf<String>()) }
-    val entries = remember(shown, groupParts) {
-        PartGroups.group(shown, groupParts, supportsParts)
+    val entries = remember(visible, groupParts) {
+        PartGroups.group(visible, groupParts, supportsParts)
     }
     // Songs in the order they are listed, with the parts of a video next to each other.
     val listed = remember(entries) { entries.flatMap { it.tracks } }
@@ -258,7 +271,7 @@ fun PlaylistDetailScreen(
                     Row {
                         Button(
                             onClick = { onPlayAll(listed) },
-                            enabled = shown.isNotEmpty(),
+                            enabled = visible.isNotEmpty(),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
@@ -276,7 +289,7 @@ fun PlaylistDetailScreen(
                         Spacer(Modifier.width(8.dp))
                         IconButton(
                             onClick = { onShuffle(listed) },
-                            enabled = shown.isNotEmpty(),
+                            enabled = visible.isNotEmpty(),
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
@@ -490,6 +503,13 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+            }
+            item {
+                GenreFilterRow(
+                    availableGenres = availableGenres,
+                    selectedGenre = selectedGenre,
+                    onSelectGenre = { genreFilter = it }
+                )
             }
             if (shown.isEmpty()) {
                 item {

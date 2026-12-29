@@ -170,6 +170,14 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
             .mapLatest { genreDao.namesForTrack(trackId) }
             .distinctUntilChanged()
 
+    fun observeGenreNamesByTrack(): Flow<Map<Long, List<String>>> =
+        db.invalidationTracker
+            .createFlow("music_track_genres", "music_genres", "music_tracks")
+            .mapLatest {
+                genreDao.getAllGenreNames().groupBy({ it.trackId }, { it.name })
+            }
+            .distinctUntilChanged()
+
     private fun observeLibraryTables(): Flow<Set<String>> =
         db.invalidationTracker.createFlow(
             "music_tracks",

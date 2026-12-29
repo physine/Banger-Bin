@@ -1068,15 +1068,25 @@ fun AddSongsSheet(
     tracks: List<TrackEntity>,
     existingIds: Set<Long>,
     onDismiss: () -> Unit,
-    onAdd: (List<TrackEntity>) -> Unit
+    onAdd: (List<TrackEntity>) -> Unit,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<Long>()) }
-    val filtered = tracks.filter {
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    val queryMatches = tracks.filter {
         query.isBlank() ||
             it.title.contains(query, true) ||
-            it.artist.contains(query, true)
+            it.artist.contains(query, true) ||
+            it.album.contains(query, true)
+    }
+    val availableGenres = remember(queryMatches, genresByTrack) {
+        genresInTracks(queryMatches, genresByTrack)
+    }
+    val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+    val filtered = remember(queryMatches, genresByTrack, selectedGenre) {
+        filterTracksByGenre(queryMatches, genresByTrack, selectedGenre)
     }
     val addable = filtered.filter { it.id !in existingIds }
     val allAddableSelected = addable.isNotEmpty() && addable.all { it.id in selected }
@@ -1108,7 +1118,15 @@ fun AddSongsSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            if (tracks.isNotEmpty()) {
+                GenreFilterRow(
+                    availableGenres = availableGenres,
+                    selectedGenre = selectedGenre,
+                    onSelectGenre = { genreFilter = it }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.pm_selected_count, selectedTracks.size),

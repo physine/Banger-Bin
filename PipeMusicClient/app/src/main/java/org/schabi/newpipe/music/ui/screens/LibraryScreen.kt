@@ -80,8 +80,12 @@ import org.schabi.newpipe.music.local.LocalFolderTree
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.ui.components.EmptyState
 import org.schabi.newpipe.music.stream.PartGroups
+import org.schabi.newpipe.music.ui.components.GenreFilterRow
 import org.schabi.newpipe.music.ui.components.GlassCard
 import org.schabi.newpipe.music.ui.components.PartGroupRow
+import org.schabi.newpipe.music.ui.components.filterTracksByGenre
+import org.schabi.newpipe.music.ui.components.genresInTracks
+import org.schabi.newpipe.music.ui.components.resolveGenreFilter
 import org.schabi.newpipe.music.ui.components.SectionTitle
 import org.schabi.newpipe.music.ui.components.SongRow
 import org.schabi.newpipe.music.ui.components.trackEntries
@@ -133,7 +137,8 @@ fun LibraryScreen(
     artists: List<ArtistSummary> = emptyList(),
     genres: List<GenreSummary> = emptyList(),
     onOpenArtist: (Long) -> Unit = {},
-    onOpenGenre: (Long) -> Unit = {}
+    onOpenGenre: (Long) -> Unit = {},
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -147,6 +152,10 @@ fun LibraryScreen(
     var knownFolderRoots by remember { mutableStateOf(setOf<String>()) }
     var showSearch by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(filter) {
+        genreFilter = null
+    }
 
     val offline = tracks.filter {
         it.type == TRACK_TYPE_LOCAL || it.downloadState == DOWNLOAD_COMPLETED
@@ -182,13 +191,35 @@ fun LibraryScreen(
         genres.filter { needle.isEmpty() || it.name.contains(needle, ignoreCase = true) }
     }
 
-    val entries = remember(filtered, groupParts) {
-        PartGroups.group(filtered, groupParts, supportsParts)
+    val availableGenres = remember(filtered, genresByTrack) {
+        genresInTracks(filtered, genresByTrack)
+    }
+    val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+    val visibleTracks = remember(filtered, genresByTrack, selectedGenre) {
+        filterTracksByGenre(filtered, genresByTrack, selectedGenre)
+    }
+
+    val entries = remember(visibleTracks, groupParts) {
+        PartGroups.group(visibleTracks, groupParts, supportsParts)
     }
     // Songs in the order they are listed, with the parts of a video next to each other.
     val listed = remember(entries) { entries.flatMap { it.tracks } }
 
-    val folderTree = remember(folders, tracks) { LocalFolderTree.build(folders, tracks) }
+    val localFolderTracks = remember(tracks) {
+        tracks.filter {
+            it.type == TRACK_TYPE_LOCAL && it.treeUri != null && !it.isMissing
+        }
+    }
+    val folderAvailableGenres = remember(localFolderTracks, genresByTrack) {
+        genresInTracks(localFolderTracks, genresByTrack)
+    }
+    val folderSelectedGenre = resolveGenreFilter(folderAvailableGenres, genreFilter)
+    val folderTree = remember(folders, localFolderTracks, genresByTrack, folderSelectedGenre) {
+        LocalFolderTree.build(
+            folders,
+            filterTracksByGenre(localFolderTracks, genresByTrack, folderSelectedGenre)
+        )
+    }
     val folderEntries = remember(folderTree, folderExpanded) {
         LocalFolderTree.flatten(folderTree, folderExpanded)
     }
@@ -204,7 +235,8 @@ fun LibraryScreen(
     }
 
     val selectedTracks = tracks.filter { it.id in selection }
-    val allFilteredSelected = filtered.isNotEmpty() && filtered.all { it.id in selection }
+    val allFilteredSelected = visibleTracks.isNotEmpty() &&
+        visibleTracks.all { it.id in selection }
     val allSelectedFavorites = selectedTracks.isNotEmpty() && selectedTracks.all { it.isFavorite }
 
     LazyColumn(
@@ -385,6 +417,15 @@ fun LibraryScreen(
         }
 
         if (filter == LibraryFilter.FOLDERS) {
+            if (folders.isNotEmpty()) {
+                item {
+                    GenreFilterRow(
+                        availableGenres = folderAvailableGenres,
+                        selectedGenre = folderSelectedGenre,
+                        onSelectGenre = { genreFilter = it }
+                    )
+                }
+            }
             if (folderEntries.isEmpty()) {
                 item {
                     EmptyState(
@@ -515,6 +556,14 @@ fun LibraryScreen(
         }
 
         item {
+            GenreFilterRow(
+                availableGenres = availableGenres,
+                selectedGenre = selectedGenre,
+                onSelectGenre = { genreFilter = it }
+            )
+        }
+
+        item {
             AnimatedVisibility(visible = selection.isNotEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -541,7 +590,7 @@ fun LibraryScreen(
                                 selection = if (allFilteredSelected) {
                                     emptySet()
                                 } else {
-                                    filtered.map { it.id }.toSet()
+                                    visibleTracks.map { it.id }.toSet()
                                 }
                             },
                             modifier = Modifier.size(40.dp)
@@ -623,7 +672,7 @@ fun LibraryScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (visibleTracks.isEmpty()) {
             item {
                 val favorites = filter == LibraryFilter.FAVORITES
                 EmptyState(
@@ -645,14 +694,14 @@ fun LibraryScreen(
                 )
             }
         } else {
-            if (filtered.isNotEmpty()) {
+            if (visibleTracks.isNotEmpty()) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.pm_tracks_count, filtered.size),
+                            text = stringResource(R.string.pm_tracks_count, visibleTracks.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.onSurfaceVariant,
                             modifier = Modifier.weight(1f)

@@ -42,6 +42,11 @@ data class TrackMembershipRow(
     val playlistCount: Int
 )
 
+data class TrackGenreNameRow(
+    val trackId: Long,
+    val name: String
+)
+
 @Dao
 interface AudioFileDao {
 
@@ -232,6 +237,13 @@ interface GenreDao {
             "WHERE tg.trackId = :trackId ORDER BY g.name COLLATE NOCASE ASC"
     )
     suspend fun namesForTrack(trackId: Long): List<String>
+
+    @Query(
+        "SELECT tg.trackId AS trackId, g.name AS name FROM music_track_genres tg " +
+            "INNER JOIN music_genres g ON g.genreId = tg.genreId " +
+            "ORDER BY tg.trackId ASC, g.name COLLATE NOCASE ASC"
+    )
+    suspend fun getAllGenreNames(): List<TrackGenreNameRow>
 }
 
 @Dao

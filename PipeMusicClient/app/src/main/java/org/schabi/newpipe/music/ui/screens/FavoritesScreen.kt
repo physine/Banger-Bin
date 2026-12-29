@@ -51,7 +51,11 @@ import org.schabi.newpipe.music.download.DownloadLengthFilter
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.ui.components.DownloadLengthDialog
 import org.schabi.newpipe.music.ui.components.EmptyState
+import org.schabi.newpipe.music.ui.components.GenreFilterRow
 import org.schabi.newpipe.music.ui.components.SongRow
+import org.schabi.newpipe.music.ui.components.filterTracksByGenre
+import org.schabi.newpipe.music.ui.components.genresInTracks
+import org.schabi.newpipe.music.ui.components.resolveGenreFilter
 import org.schabi.newpipe.music.ui.formatTotalDuration
 
 /**
@@ -68,11 +72,20 @@ fun FavoritesScreen(
     onShuffle: (List<TrackEntity>) -> Unit,
     onPlayTrack: (List<TrackEntity>, Int) -> Unit,
     onTrackMore: (TrackEntity) -> Unit,
-    onDownloadAll: (List<TrackEntity>) -> Unit
+    onDownloadAll: (List<TrackEntity>) -> Unit,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     var downloadLengthDialog by remember { mutableStateOf(false) }
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    val availableGenres = remember(tracks, genresByTrack) {
+        genresInTracks(tracks, genresByTrack)
+    }
+    val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+    val visibleTracks = remember(tracks, genresByTrack, selectedGenre) {
+        filterTracksByGenre(tracks, genresByTrack, selectedGenre)
+    }
 
     Column(
         modifier = Modifier
@@ -155,8 +168,8 @@ fun FavoritesScreen(
                         Spacer(Modifier.height(12.dp))
                         Row {
                             Button(
-                                onClick = { onPlayAll(tracks) },
-                                enabled = tracks.isNotEmpty(),
+                                onClick = { onPlayAll(visibleTracks) },
+                                enabled = visibleTracks.isNotEmpty(),
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color.White,
@@ -173,8 +186,8 @@ fun FavoritesScreen(
                             }
                             Spacer(Modifier.width(8.dp))
                             IconButton(
-                                onClick = { onShuffle(tracks) },
-                                enabled = tracks.isNotEmpty(),
+                                onClick = { onShuffle(visibleTracks) },
+                                enabled = visibleTracks.isNotEmpty(),
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
@@ -189,13 +202,15 @@ fun FavoritesScreen(
                             Spacer(Modifier.width(8.dp))
                             IconButton(
                                 onClick = {
-                                    if (tracks.size > 1 && tracks.any { it.durationMs > 0 }) {
+                                    if (visibleTracks.size > 1 &&
+                                        visibleTracks.any { it.durationMs > 0 }
+                                    ) {
                                         downloadLengthDialog = true
                                     } else {
-                                        onDownloadAll(tracks)
+                                        onDownloadAll(visibleTracks)
                                     }
                                 },
-                                enabled = tracks.isNotEmpty(),
+                                enabled = visibleTracks.isNotEmpty(),
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
@@ -214,7 +229,16 @@ fun FavoritesScreen(
                 }
             }
 
-            if (tracks.isEmpty()) {
+            if (tracks.isNotEmpty()) {
+                item {
+                    GenreFilterRow(
+                        availableGenres = availableGenres,
+                        selectedGenre = selectedGenre,
+                        onSelectGenre = { genreFilter = it }
+                    )
+                }
+            }
+            if (visibleTracks.isEmpty()) {
                 item {
                     EmptyState(
                         title = stringResource(R.string.pm_liked_songs_empty_title),
@@ -223,12 +247,12 @@ fun FavoritesScreen(
                     )
                 }
             } else {
-                itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                itemsIndexed(visibleTracks, key = { _, track -> track.id }) { index, track ->
                     SongRow(
                         track = track,
                         isCurrent = player.current?.id == track.id,
                         isPlaying = player.isPlaying,
-                        onClick = { onPlayTrack(tracks, index) },
+                        onClick = { onPlayTrack(visibleTracks, index) },
                         onMore = { onTrackMore(track) }
                     )
                 }
@@ -238,12 +262,12 @@ fun FavoritesScreen(
 
     if (downloadLengthDialog) {
         DownloadLengthDialog(
-            durationsMs = tracks.map { it.durationMs },
+            durationsMs = visibleTracks.map { it.durationMs },
             onDismiss = { downloadLengthDialog = false },
             onConfirm = { limitMs ->
                 downloadLengthDialog = false
                 onDownloadAll(
-                    DownloadLengthFilter.filter(tracks, limitMs) { it.durationMs }
+                    DownloadLengthFilter.filter(visibleTracks, limitMs) { it.durationMs }
                 )
             }
         )

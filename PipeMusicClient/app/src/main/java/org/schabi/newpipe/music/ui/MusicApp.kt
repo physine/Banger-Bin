@@ -176,6 +176,7 @@ fun MusicApp(
     val localFolders by viewModel.localFolders.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val genres by viewModel.genres.collectAsStateWithLifecycle()
+    val genresByTrack by viewModel.genresByTrack.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val searchState by viewModel.search.collectAsStateWithLifecycle()
     val songListState by viewModel.songList.collectAsStateWithLifecycle()
@@ -496,7 +497,8 @@ fun MusicApp(
                                 onTrackMore = { track ->
                                     actionTrack = track
                                     actionPlaylistId = null
-                                }
+                                },
+                                genresByTrack = genresByTrack
                             )
                         }
 
@@ -517,7 +519,8 @@ fun MusicApp(
                                 onTrackMore = { track ->
                                     actionTrack = track
                                     actionPlaylistId = null
-                                }
+                                },
+                                genresByTrack = genresByTrack
                             )
                         }
 
@@ -586,7 +589,8 @@ fun MusicApp(
                                             snackbarHostState.showSnackbar(message)
                                         }
                                     }
-                                }
+                                },
+                                genresByTrack = genresByTrack
                             )
                         }
 
@@ -612,7 +616,8 @@ fun MusicApp(
                                             context.getString(R.string.pm_liked_songs)
                                         )
                                     )
-                                }
+                                },
+                                genresByTrack = genresByTrack
                             )
                         }
 
@@ -726,7 +731,8 @@ fun MusicApp(
                                 artists = artists,
                                 genres = genres,
                                 onOpenArtist = { id -> artistDetailId = id },
-                                onOpenGenre = { id -> genreDetailId = id }
+                                onOpenGenre = { id -> genreDetailId = id },
+                                genresByTrack = genresByTrack
                             )
                         }
 
@@ -1041,7 +1047,8 @@ fun MusicApp(
                         )
                     )
                 }
-            }
+            },
+            genresByTrack = genresByTrack
         )
     }
 
@@ -1149,7 +1156,8 @@ fun MusicApp(
             onPlay = { track ->
                 viewModel.playTracks(context, listOf(track))
                 showDownloadsSheet = false
-            }
+            },
+            genresByTrack = genresByTrack
         )
     }
 

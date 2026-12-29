@@ -58,11 +58,13 @@ fun DownloadsSheet(
     onRetry: (TrackEntity) -> Unit,
     onRetryFailed: (List<TrackEntity>) -> Unit,
     onDeleteFailed: (List<TrackEntity>) -> Unit,
-    onPlay: (TrackEntity) -> Unit
+    onPlay: (TrackEntity) -> Unit,
+    genresByTrack: Map<Long, List<String>> = emptyMap()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmDeleteFailed by remember { mutableStateOf(false) }
-    val entries = tracks
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    val allEntries = tracks
         .filter { it.downloadState != DOWNLOAD_NONE }
         .sortedWith(
             compareBy<TrackEntity>(
@@ -76,6 +78,13 @@ fun DownloadsSheet(
                 { -it.addedAt }
             )
         )
+    val availableGenres = remember(allEntries, genresByTrack) {
+        genresInTracks(allEntries, genresByTrack)
+    }
+    val selectedGenre = resolveGenreFilter(availableGenres, genreFilter)
+    val entries = remember(allEntries, genresByTrack, selectedGenre) {
+        filterTracksByGenre(allEntries, genresByTrack, selectedGenre)
+    }
     val active = entries.count {
         it.downloadState == DOWNLOADING || it.downloadState == DOWNLOAD_QUEUED
     }
@@ -103,6 +112,14 @@ fun DownloadsSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (allEntries.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                GenreFilterRow(
+                    availableGenres = availableGenres,
+                    selectedGenre = selectedGenre,
+                    onSelectGenre = { genreFilter = it }
+                )
+            }
             if (failedTracks.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 FailedDownloadsPanel(

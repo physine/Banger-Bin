@@ -65,6 +65,11 @@ YouTube video often has no reliable genre metadata, so its genres can be empty. 
 menu on any song and choose **Edit genres** to add or replace them (comma-separated, e.g.
 `Hip-Hop, R&B`). Your manual genres stay in place when local folders are rescanned.
 
+Inside any song listing (Library, Folders, a playlist, Liked Songs, an artist/genre page, Downloads
+or Add songs), the genre chip row is contextual: it only offers genres attached to songs in that
+listing, plus **All genres**. Pick one to filter the list; Play all and Shuffle then act on the
+filtered songs. If none of those songs have genre labels, the row reads **No genres in this list**.
+
 ### Where are downloads saved?
 
 By default under the app-private `files/music` directory, using the audio template in
