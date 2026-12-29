@@ -14,8 +14,9 @@ Screenshots of the main screens are stored in [`images/screenshots`](images/scre
 A Spotify-inspired launcher. A horizontal row of rounded pills starts with **All** and then each
 platform; tapping one opens Search for that service. Below are two-column quick-access tiles for
 **Liked Songs**, **Local files** and up to six playlists, followed by horizontal **Recently played**
-and **Recently added** rails with square artwork cards. There is no app title, greeting or search
-box on Home. The shell is dark-first with neutral black surfaces, a flat white-active bottom
+and **Recently added** rails with square artwork cards. Tapping **Liked Songs** opens a scrollable
+favourites list rather than starting playback. There is no app title, greeting or search box on
+Home. The shell is dark-first with neutral black surfaces, a flat white-active bottom
 navigation bar (Home, Search, Your Library, Playlists, Profile) and a now-playing bar above it.
 
 <img src="images/screenshots/01-discover.png" width="260" alt="Discover screen">
@@ -51,8 +52,11 @@ file.
 
 ### Playlists
 
-A Spotify-style list with **Liked Songs** pinned at the top (with play and shuffle actions) and one
-row per playlist showing square artwork, name, track count and a sync icon for linked playlists. A
+A Spotify-style list with **Liked Songs** pinned at the top and one row per playlist showing square
+artwork, name, track count and a sync icon for linked playlists. Tapping the Liked Songs row opens
+a scrollable favourites page with a gradient heart header, play all, shuffle, download all, and the
+same song rows/actions as a playlist; the row's own play and shuffle icons still start playback
+directly. A
 playlist detail page offers play all, shuffle, download all, a per-playlist folder-template rule,
 reordering and removal of tracks. Adding a track to a playlist can also create a new playlist on
 the spot. Playlists and albums opened from search also support batch download.

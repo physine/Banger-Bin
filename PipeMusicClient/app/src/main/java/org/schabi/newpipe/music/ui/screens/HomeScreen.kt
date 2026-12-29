@@ -65,7 +65,7 @@ fun HomeScreen(
     recentlyPlayed: List<TrackEntity>,
     recentlyAdded: List<TrackEntity>,
     onOpenSearch: (Int) -> Unit,
-    onOpenPlaylists: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onPlayTrack: (TrackEntity) -> Unit
@@ -80,7 +80,7 @@ fun HomeScreen(
                 cover = null,
                 icon = Icons.Rounded.Favorite,
                 colors = listOf(Color(0xFF4A39D4), Color(0xFF9F7BFF)),
-                onClick = onOpenPlaylists
+                onClick = onOpenFavorites
             )
         )
         add(

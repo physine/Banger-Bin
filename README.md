@@ -93,7 +93,8 @@ same source tree and install as a separate app (`.debug` application ID).
 - A Spotify-inspired dark UI: black/charcoal surfaces, platform pills at the top of Home,
   Liked Songs / Local files / playlist quick tiles, Recently played and Recently added rails,
   a white search bar with coloured browse tiles, a row-based Your Library, and a compact
-  now-playing bar above the bottom navigation.
+  now-playing bar above the bottom navigation. Tapping Liked Songs opens a scrollable list
+  instead of starting playback; the separate play and shuffle icons still start it directly.
 - Before a playlist batch is queued, a slider from zero (no limit) to the longest song lets you
   skip long songs that would take too much space.
 - Audio pauses when another app takes audio focus and resumes after transient interruptions.
