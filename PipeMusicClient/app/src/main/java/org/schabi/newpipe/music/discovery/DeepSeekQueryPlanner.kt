@@ -30,9 +30,15 @@ class DeepSeekQueryPlanner(
     private val store: DiscoveryStore
 ) : DiscoveryProvider {
 
-    override suspend fun fetchCandidates(seed: DiscoverySeed): List<TrackCandidate> {
+    override suspend fun fetchCandidates(seed: DiscoverySeed): List<TrackCandidate> =
+        fetchCandidates(seed, forceRefresh = false)
+
+    suspend fun fetchCandidates(
+        seed: DiscoverySeed,
+        forceRefresh: Boolean
+    ): List<TrackCandidate> {
         val prompt = seed.moodPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: defaultPrompt(seed)
-        val plan = plan(prompt, seed) ?: return emptyList()
+        val plan = plan(prompt, seed, forceRefresh) ?: return emptyList()
         return plan.queries.map { query ->
             TrackCandidate(
                 title = query,
@@ -50,7 +56,11 @@ class DeepSeekQueryPlanner(
         }
     }
 
-    suspend fun plan(prompt: String, seed: DiscoverySeed = DiscoverySeed()): DiscoveryQueryPlan? {
+    suspend fun plan(
+        prompt: String,
+        seed: DiscoverySeed = DiscoverySeed(),
+        forceRefresh: Boolean = false
+    ): DiscoveryQueryPlan? {
         val apiKey = keyStore.read()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val cap = preferences.deepseekMonthlyTokenCap.value
         if (cap <= 0L || preferences.deepseekTokensUsedThisMonth() >= cap) {
@@ -70,8 +80,10 @@ class DeepSeekQueryPlanner(
         ).joinToString("\n")
         val inputHash = sha256(input)
         val cacheKey = "discovery-plan:$inputHash"
-        store.getCached(cacheKey)?.let { cached ->
-            parsePlanJson(cached)?.let { return it }
+        if (!forceRefresh) {
+            store.getCached(cacheKey)?.let { cached ->
+                parsePlanJson(cached)?.let { return it }
+            }
         }
 
         val system = buildString {

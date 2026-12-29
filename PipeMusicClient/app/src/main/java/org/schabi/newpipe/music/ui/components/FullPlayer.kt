@@ -23,12 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -191,12 +191,12 @@ fun FullPlayer(
                     .padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = Modifier.size(52.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = Icons.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.pm_collapse_player),
                         tint = colors.onSurface,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(32.dp)
                     )
                 }
                 Column(
@@ -266,7 +266,7 @@ fun FullPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onToggleFavorite) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(56.dp)) {
                     Icon(
                         imageVector = if (isFavorite) {
                             Icons.Rounded.Favorite
@@ -277,7 +277,8 @@ fun FullPlayer(
                             if (isFavorite) R.string.pm_action_unfavorite
                             else R.string.pm_action_favorite
                         ),
-                        tint = if (isFavorite) colors.tertiary else colors.onSurfaceVariant
+                        tint = if (isFavorite) colors.tertiary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(34.dp)
                     )
                 }
             }
@@ -334,24 +335,25 @@ fun FullPlayer(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onShuffle) {
+                IconButton(onClick = onShuffle, modifier = Modifier.size(52.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = stringResource(R.string.pm_action_shuffle),
-                        tint = if (state.shuffle) colors.primary else colors.onSurfaceVariant
+                        tint = if (state.shuffle) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
-                IconButton(onClick = onPrevious, modifier = Modifier.size(54.dp)) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(62.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = stringResource(R.string.pm_action_previous),
                         tint = colors.onSurface,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                 }
                 FilledIconButton(
                     onClick = onToggle,
-                    modifier = Modifier.size(74.dp),
+                    modifier = Modifier.size(82.dp),
                     shape = CircleShape
                 ) {
                     Icon(
@@ -365,18 +367,18 @@ fun FullPlayer(
                             else R.string.pm_action_play
                         ),
                         tint = colors.onPrimary,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(42.dp)
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(54.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(62.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.pm_action_next),
                         tint = colors.onSurface,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     )
                 }
-                IconButton(onClick = onRepeat) {
+                IconButton(onClick = onRepeat, modifier = Modifier.size(52.dp)) {
                     Icon(
                         imageVector = if (state.repeatMode == PlaybackQueue.REPEAT_ONE) {
                             Icons.Rounded.RepeatOne
@@ -387,7 +389,8 @@ fun FullPlayer(
                         tint = when (state.repeatMode) {
                             PlaybackQueue.REPEAT_OFF -> colors.onSurfaceVariant.copy(alpha = 0.45f)
                             else -> colors.primary
-                        }
+                        },
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }

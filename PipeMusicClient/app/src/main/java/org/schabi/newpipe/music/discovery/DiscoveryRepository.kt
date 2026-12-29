@@ -83,16 +83,21 @@ class DiscoveryRepository(
         }
     }
 
-    suspend fun refresh(currentTrack: TrackEntity? = null): DiscoveryFeed = refreshMutex.withLock {
+    suspend fun refresh(
+        currentTrack: TrackEntity? = null,
+        forceRefresh: Boolean = false
+    ): DiscoveryFeed = refreshMutex.withLock {
         _refreshing.value = true
         try {
-            val seed = buildSeed(currentTrack)
-            val localCandidates = safeLocal(seed)
+            val primarySeed = buildSeed(currentTrack)
+            val localCandidates = safeLocal(primarySeed)
+            val rotationSeeds = buildRotationSeeds(primarySeed)
+            val seed = rotationSeeds[store.nextRefreshIndex(rotationSeeds.size)]
             val cached = store.loadFeed()
             var fresh = emptyList<DiscoveryEntry>()
             var fromCache = false
             if (isOnline()) {
-                val external = fetchExternal(seed)
+                val external = fetchExternal(seed, forceRefresh)
                 val resolved = safeResolve(external)
                 if (resolved.isNotEmpty()) {
                     fresh = resolved
@@ -104,7 +109,7 @@ class DiscoveryRepository(
                 fresh = cached.fresh
                 fromCache = true
             }
-            val feed = assemble(seed, localCandidates, fresh, fromCache)
+            val feed = assemble(primarySeed, localCandidates, fresh, fromCache)
             val displayed = synchronized(skipMutex) {
                 skippedIds.clear()
                 store.saveFeed(feed)
@@ -184,16 +189,86 @@ class DiscoveryRepository(
             emptyList()
         }
 
-    private suspend fun fetchExternal(seed: DiscoverySeed): List<TrackCandidate> =
+    private suspend fun fetchExternal(
+        seed: DiscoverySeed,
+        forceRefresh: Boolean
+    ): List<TrackCandidate> =
         supervisorScope {
             val jobs = listOf(
                 async { safeProvider(30_000L) { extractorProvider.fetchCandidates(seed) } },
-                async { safeProvider(30_000L) { freeProvider.fetchCandidates(seed) } },
-                async { safeProvider(45_000L) { plannerProvider.fetchCandidates(seed) } }
+                async {
+                    safeProvider(30_000L) {
+                        freeProvider.fetchCandidates(seed, forceRefresh)
+                    }
+                },
+                async {
+                    safeProvider(45_000L) {
+                        plannerProvider.fetchCandidates(seed, forceRefresh)
+                    }
+                }
             )
             val all = jobs.awaitAll().flatten()
             selectCandidates(all)
         }
+
+    /**
+     * Fresh rotates through the current song, other recently played artists and a couple of top
+     * genres, so repeated pulls do not keep asking providers for the exact same seed.
+     */
+    private suspend fun buildRotationSeeds(primary: DiscoverySeed): List<DiscoverySeed> {
+        val tracks = db.trackDao().getAll()
+        if (tracks.isEmpty()) {
+            return listOf(primary)
+        }
+        val stats = db.trackStatsDao().getAll().associateBy { it.trackId }
+        val genresByTrack = db.genreDao().getAllGenreNames()
+            .groupBy({ it.trackId }, { it.name })
+        val out = ArrayList<DiscoverySeed>()
+        out += primary
+        val usedArtists = HashSet<String>()
+        primary.artist?.let { usedArtists += MetadataNormalizer.normalizeName(it) }
+        val recent = tracks.sortedWith(
+            compareByDescending<TrackEntity> {
+                stats[it.id]?.lastPlayedAt ?: it.lastPlayedAt
+            }
+                .thenByDescending {
+                    (stats[it.id]?.playCount ?: it.playCount).coerceAtLeast(0)
+                }
+                .thenByDescending { it.addedAt }
+        )
+        for (track in recent) {
+            if (out.size >= 1 + MAX_ROTATION_TRACK_SEEDS) {
+                break
+            }
+            val artist = (track.primaryArtistName ?: track.artist).trim()
+            val key = MetadataNormalizer.normalizeName(artist)
+            if (key.isEmpty() || !usedArtists.add(key)) {
+                continue
+            }
+            val source = sourceFor(track)
+            out += DiscoverySeed(
+                trackId = track.id,
+                title = track.title.ifBlank { track.rawTitle }.trim().takeIf { it.isNotEmpty() },
+                artist = artist.takeIf { it.isNotEmpty() },
+                genres = genresByTrack[track.id].orEmpty().take(4),
+                source = source,
+                sourceUrl = track.remoteUrl?.takeIf {
+                    source != null && source != DiscoverySource.LOCAL
+                }
+            )
+        }
+        val usedGenres = primary.genres.map { it.lowercase(Locale.ROOT) }.toSet()
+        for (genre in topGenres(tracks, stats, genresByTrack)) {
+            if (out.size >= 1 + MAX_ROTATION_TRACK_SEEDS + MAX_ROTATION_GENRE_SEEDS) {
+                break
+            }
+            if (genre.lowercase(Locale.ROOT) in usedGenres) {
+                continue
+            }
+            out += DiscoverySeed(genres = listOf(genre))
+        }
+        return out
+    }
 
     private suspend fun safeProvider(
         timeoutMs: Long,
@@ -282,12 +357,17 @@ class DiscoveryRepository(
         val seedLabel = seed.artist?.takeIf { it.isNotBlank() }
             ?: seed.title?.takeIf { it.isNotBlank() }
             ?: "your recent favorites"
+        val freshDistinct = freshEntries.distinctBy { it.id }
+        val fresh = (
+            freshDistinct.filter { it.ownership != DiscoveryOwnership.OWNED } +
+                freshDistinct.filter { it.ownership == DiscoveryOwnership.OWNED }
+            ).take(14)
         return DiscoveryFeed(
             generatedAt = System.currentTimeMillis(),
             dailyMixes = mixes,
             becauseTitle = if (because.isEmpty()) null else "Because you played $seedLabel",
             because = because,
-            fresh = freshEntries.distinctBy { it.id }.take(14),
+            fresh = fresh,
             fromCache = fromCache
         )
     }
@@ -327,5 +407,7 @@ class DiscoveryRepository(
         const val DIRECT_LIMIT = 8
         const val QUERY_LIMIT = 6
         const val STALE_AFTER_MS = 8L * 60L * 60L * 1000L
+        const val MAX_ROTATION_TRACK_SEEDS = 4
+        const val MAX_ROTATION_GENRE_SEEDS = 2
     }
 }

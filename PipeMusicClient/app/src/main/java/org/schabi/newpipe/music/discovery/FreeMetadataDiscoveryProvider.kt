@@ -29,36 +29,46 @@ class FreeMetadataDiscoveryProvider(
     private val throttle = Mutex()
     private var lastRequestAt = 0L
 
-    override suspend fun fetchCandidates(seed: DiscoverySeed): List<TrackCandidate> {
+    override suspend fun fetchCandidates(seed: DiscoverySeed): List<TrackCandidate> =
+        fetchCandidates(seed, forceRefresh = false)
+
+    suspend fun fetchCandidates(
+        seed: DiscoverySeed,
+        forceRefresh: Boolean
+    ): List<TrackCandidate> {
         val seedLabel = seed.artist?.takeIf { it.isNotBlank() }
             ?: seed.title?.takeIf { it.isNotBlank() }
             ?: "your listening"
         val out = ArrayList<TrackCandidate>()
-        out += deezer(seed, seedLabel)
-        out += lastfm(seed, seedLabel)
+        out += deezer(seed, seedLabel, forceRefresh)
+        out += lastfm(seed, seedLabel, forceRefresh)
         return out.distinctBy { "${it.artist.lowercase(Locale.ROOT)}|${it.title.lowercase(Locale.ROOT)}" }
     }
 
-    private suspend fun deezer(seed: DiscoverySeed, seedLabel: String): List<TrackCandidate> {
+    private suspend fun deezer(
+        seed: DiscoverySeed,
+        seedLabel: String,
+        forceRefresh: Boolean
+    ): List<TrackCandidate> {
         val out = ArrayList<TrackCandidate>()
         val artist = seed.artist?.trim().orEmpty()
         val title = seed.title?.trim().orEmpty()
 
         if (title.isNotEmpty() && artist.isNotEmpty()) {
-            val search = getJson("$DEEZER/search?q=${enc("$artist $title")}&limit=1")
+            val search = getJson("$DEEZER/search?q=${enc("$artist $title")}&limit=1", forceRefresh)
             val trackId = search?.optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L)
             if (trackId != null && trackId > 0L) {
-                getJson("$DEEZER/track/$trackId/related?limit=5")
+                getJson("$DEEZER/track/$trackId/related?limit=5", forceRefresh)
                     ?.optJSONArray("data")
                     ?.let { out += deezerTracks(it, "Deezer · similar to $seedLabel") }
             }
         }
 
         if (artist.isNotEmpty()) {
-            val search = getJson("$DEEZER/search/artist?q=${enc(artist)}&limit=1")
+            val search = getJson("$DEEZER/search/artist?q=${enc(artist)}&limit=1", forceRefresh)
             val artistId = search?.optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L)
             if (artistId != null && artistId > 0L) {
-                val related = getJson("$DEEZER/artist/$artistId/related?limit=3")
+                val related = getJson("$DEEZER/artist/$artistId/related?limit=3", forceRefresh)
                     ?.optJSONArray("data")
                 related?.let { artists ->
                     for (index in 0 until minOf(artists.length(), 2)) {
@@ -66,7 +76,7 @@ class FreeMetadataDiscoveryProvider(
                         val id = relatedArtist.optLong("id", 0L)
                         val name = relatedArtist.optString("name", "").trim()
                         if (id > 0L) {
-                            getJson("$DEEZER/artist/$id/top?limit=2")
+                            getJson("$DEEZER/artist/$id/top?limit=2", forceRefresh)
                                 ?.optJSONArray("data")
                                 ?.let { tracks ->
                                     out += deezerTracks(
@@ -80,7 +90,7 @@ class FreeMetadataDiscoveryProvider(
             }
         }
 
-        getJson("$DEEZER/chart/0/tracks?limit=5")
+        getJson("$DEEZER/chart/0/tracks?limit=5", forceRefresh)
             ?.optJSONArray("data")
             ?.let { out += deezerTracks(it, "Deezer chart") }
         return out
@@ -111,7 +121,11 @@ class FreeMetadataDiscoveryProvider(
         return out
     }
 
-    private suspend fun lastfm(seed: DiscoverySeed, seedLabel: String): List<TrackCandidate> {
+    private suspend fun lastfm(
+        seed: DiscoverySeed,
+        seedLabel: String,
+        forceRefresh: Boolean
+    ): List<TrackCandidate> {
         val apiKey = lastfmApiKey().trim()
         if (apiKey.isEmpty()) {
             return emptyList()
@@ -127,7 +141,8 @@ class FreeMetadataDiscoveryProvider(
                     apiKey = apiKey,
                     method = "track.getSimilar",
                     params = "artist=${enc(artist)}&track=${enc(title)}&limit=5"
-                )
+                ),
+                forceRefresh
             )?.optJSONObject("similartracks")?.optJSONArray("track")
             out += lastfmTracks(similar, "Last.fm · similar to $seedLabel")
         }
@@ -138,7 +153,8 @@ class FreeMetadataDiscoveryProvider(
                     apiKey = apiKey,
                     method = "artist.getSimilar",
                     params = "artist=${enc(artist)}&limit=3"
-                )
+                ),
+                forceRefresh
             )?.optJSONObject("similarartists")?.optJSONArray("artist")
             if (related != null) {
                 for (index in 0 until minOf(related.length(), 2)) {
@@ -152,7 +168,8 @@ class FreeMetadataDiscoveryProvider(
                             apiKey = apiKey,
                             method = "artist.getTopTracks",
                             params = "artist=${enc(name)}&limit=2"
-                        )
+                        ),
+                        forceRefresh
                     )?.optJSONObject("toptracks")?.optJSONArray("track")
                     out += lastfmTracks(tracks, "Last.fm · like $name")
                 }
@@ -165,7 +182,8 @@ class FreeMetadataDiscoveryProvider(
                     apiKey = apiKey,
                     method = "tag.getTopTracks",
                     params = "tag=${enc(genre)}&limit=5"
-                )
+                ),
+                forceRefresh
             )?.optJSONObject("toptracks")?.optJSONArray("track")
             out += lastfmTracks(top, "Last.fm · $genre top tracks")
         }
@@ -198,9 +216,14 @@ class FreeMetadataDiscoveryProvider(
         return out
     }
 
-    private suspend fun getJson(url: String): JSONObject? {
-        store.getCached(CACHE_PREFIX + url, CACHE_TTL_MS)?.let { cached ->
-            runCatching { JSONObject(cached) }.getOrNull()?.let { return it }
+    private suspend fun getJson(
+        url: String,
+        forceRefresh: Boolean = false
+    ): JSONObject? {
+        if (!forceRefresh) {
+            store.getCached(CACHE_PREFIX + url, CACHE_TTL_MS)?.let { cached ->
+                runCatching { JSONObject(cached) }.getOrNull()?.let { return it }
+            }
         }
         throttleRequest()
         val request = Request.Builder()

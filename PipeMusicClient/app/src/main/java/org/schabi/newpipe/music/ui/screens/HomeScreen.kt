@@ -24,10 +24,12 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +66,7 @@ private data class HomeShortcut(
  * (Liked Songs, Local files and playlists), a Discover block, then horizontal Recently played /
  * Recently added rows. There is deliberately no app title, greeting or search bar here.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     services: List<MusicService>,
@@ -166,6 +169,11 @@ fun HomeScreen(
             }
         }
 
+        PullToRefreshBox(
+            isRefreshing = discoveryRefreshing,
+            onRefresh = onRefreshDiscovery,
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 26.dp),
@@ -222,6 +230,7 @@ fun HomeScreen(
                     TrackRail(recentlyAdded, onPlayTrack)
                 }
             }
+        }
         }
     }
 }

@@ -43,6 +43,17 @@ class DiscoveryStore(context: Context) {
         }
     }
 
+    /** Advances and returns the refresh-rotation slot; callers use it to vary Fresh seeds. */
+    @Synchronized
+    fun nextRefreshIndex(size: Int): Int {
+        if (size <= 0) {
+            return 0
+        }
+        val current = prefs.getInt(KEY_REFRESH_ROTATION, 0)
+        prefs.edit().putInt(KEY_REFRESH_ROTATION, (current + 1) % 1_000_000).apply()
+        return current % size
+    }
+
     fun loadHiddenArtists(): Set<String> =
         prefs.getStringSet(KEY_HIDDEN_ARTISTS, emptySet())?.toSet() ?: emptySet()
 
@@ -94,6 +105,7 @@ class DiscoveryStore(context: Context) {
     private companion object {
         const val PREFS = "pipemusic_discovery"
         const val KEY_HIDDEN_ARTISTS = "hidden_artists"
+        const val KEY_REFRESH_ROTATION = "refresh_rotation"
     }
 }
 

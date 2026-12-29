@@ -1240,7 +1240,7 @@ fun MusicApp(
                 .padding(
                     bottom = when {
                         showPlayer -> 78.dp
-                        player.hasTrack -> 140.dp
+                        player.hasTrack -> 152.dp
                         else -> 78.dp
                     }
                 )

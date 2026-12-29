@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -76,19 +77,19 @@ fun MiniPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
+                    .height(3.dp)
                     .background(colors.outlineVariant.copy(alpha = 0.55f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
-                        .height(2.dp)
+                        .height(3.dp)
                         .background(colors.primary)
                 )
             }
             Row(
                 modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
                     .swipeToChangeTrack(
                         scaleDown = 0.02f,
                         fade = 0.1f,
@@ -99,11 +100,11 @@ fun MiniPlayer(
             ) {
                 Artwork(
                     source = track.artworkUri ?: track.thumbnailUrl,
-                    size = 42.dp,
-                    modifier = Modifier.size(42.dp),
-                    shape = RoundedCornerShape(4.dp)
+                    size = 48.dp,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(5.dp)
                 )
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
@@ -135,7 +136,14 @@ fun MiniPlayer(
                         )
                     }
                 }
-                IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(42.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.pm_action_previous),
+                        tint = colors.onSurface
+                    )
+                }
+                IconButton(onClick = onToggle, modifier = Modifier.size(44.dp)) {
                     Icon(
                         imageVector = if (state.isPlaying) {
                             Icons.Rounded.Pause
@@ -149,7 +157,7 @@ fun MiniPlayer(
                         tint = colors.onSurface
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(42.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.pm_action_next),

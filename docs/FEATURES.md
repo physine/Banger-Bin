@@ -224,7 +224,8 @@ written:
 
 ## Discovery
 
-Home has a **Discover** block below the quick-access tiles, with a refresh icon and three rows:
+Home has a **Discover** block below the quick-access tiles, with a refresh icon, pull-to-refresh on
+the Home list and three rows:
 
 - **Daily Mixes** — 3–5 local mixes built from canonical genre affinity, artist affinity, plays and
   forgotten favorites (played before, high play count, not heard for 60+ days). Tapping a mix plays
@@ -235,6 +236,7 @@ Home has a **Discover** block below the quick-access tiles, with a refresh icon 
 - **Fresh for You** — external ideas with a source badge and reason chip. Tap to play; **Bin it**
   downloads through the existing search/download/path-template pipeline. Cards also offer Skip,
   Hide artist and Open source; owned cards show **In Bin** and Add to playlist / Upgrade quality.
+  Renewal prioritises new (UNIQUE/VARIANT) entries and moves already-owned songs behind them.
 - Tapping a **Fresh for You** or **Because you played** card queues the whole visible row, so the
   next Discover song starts when the current one ends instead of repeating the same track. A
   one-track row does not loop under repeat-all, and a multi-track row continues past repeat-one.
@@ -264,10 +266,14 @@ auto-merged; a unique match is **UNIQUE**. Version tags are parsed conservativel
 
 The Discover snapshot and provider/DeepSeek caches are private JSON files under
 `files/discovery/`. `DiscoveryRefreshWorker` runs daily on Wi-Fi
-and charging; the app also refreshes an empty/stale cache at startup, and the refresh icon
-refreshes on demand. Offline refreshes rebuild local mixes and keep the cached Fresh row; an empty
-cache shows a hint instead of crashing. No P2P, social feed, server backend, scrobbling UI, new
-bottom tab or separate Discovery page was added.
+and charging; the app also refreshes an empty/stale cache at startup, while the refresh icon or a
+pull-down gesture on Home refreshes immediately. Each refresh advances a persisted rotation through
+the current song, other recently played artists and a couple of top genres, so Fresh for You keeps
+surfacing different songs instead of asking providers for the same seed forever. A manual
+refresh bypasses the 12-hour metadata cache and DeepSeek query-plan cache (still respecting the
+monthly token cap); automatic refreshes keep the caches. Offline refreshes rebuild local mixes and
+keep the cached Fresh row; an empty cache shows a hint instead of crashing. No P2P, social feed,
+server backend, scrobbling UI, new bottom tab or separate Discovery page was added.
 
 ## Commands
 

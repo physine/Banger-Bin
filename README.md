@@ -77,8 +77,9 @@ English is the primary language of this repository. A Chinese companion document
   **Bin it** uses the normal download/path-template pipeline, while a fuzzy
   title/artist/duration and version-tag guard shows **In Bin**, **Add to playlist** and
   **Upgrade quality** instead of duplicating owned songs. A daily WorkManager refresh prefers
-  Wi-Fi and charging, stale caches refresh when the app opens, and offline refreshes keep cached
-  picks and local mixes. Last.fm suggestions are optional and use a key saved on the
+  Wi-Fi and charging, stale caches refresh when the app opens, pull-to-refresh or the refresh icon
+  rotates Fresh for You through recent artists/genres and bypasses provider caches, and offline
+  refreshes keep cached picks and local mixes. Last.fm suggestions are optional and use a key saved on the
   Metadata enrichment screen; no server, social features or audio upload are involved.
 - In-app **Command** engine: a mic button on Home and Library, a long-press on the mini-player, and
   a bottom-sheet console with text, Android speech recognition, example chips and recent commands.

@@ -228,7 +228,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshDiscovery() {
         scope.launch {
             runCatching {
-                MusicGraph.discovery.refresh(MusicPlayerController.state.value.current)
+                MusicGraph.discovery.refresh(
+                    currentTrack = MusicPlayerController.state.value.current,
+                    forceRefresh = true
+                )
             }.onFailure {
                 Log.w(
                     "MusicDiscovery",

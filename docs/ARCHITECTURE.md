@@ -144,7 +144,10 @@ DeepSeek plans live under the private `files/discovery/` cache; hidden artists a
 `pipemusic_discovery` SharedPreferences (the optional Last.fm API key uses the separate encrypted
 `LastFmKeyStore`), while Skip is session-only and cleared on refresh.
 
-`DiscoveryRefreshWorker` runs daily with unmetered-network and charging constraints. Home collects
+`DiscoveryRepository.refresh(forceRefresh)` rotates Fresh through the current/recent tracks and top
+genres using a persisted refresh slot; manual refresh bypasses metadata and query-plan caches while
+automatic refresh keeps them. `assemble` orders new UNIQUE/VARIANT entries ahead of already-owned
+songs. `DiscoveryRefreshWorker` runs daily with unmetered-network and charging constraints. Home collects
 `DiscoveryRepository.feed`/`refreshing` through `MusicViewModel`; the Discover block in
 `ui/components/DiscoverySection.kt` is rendered inside the existing Home LazyColumn. Play and Bin
 it call the same search-song, ensure-track and `PendingDownload`/download-template paths as Search;
