@@ -488,31 +488,11 @@ fun MusicApp(
 
                         tab == 0 -> {
                             HomeScreen(
-                                tracks = tracks.filter {
-                                    it.type == org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL ||
-                                        it.downloadState ==
-                                        org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
-                                },
-                                recentlyPlayed = recentlyPlayed,
-                                recentlyAdded = recentlyAdded,
-                                player = player,
                                 services = viewModel.services,
-                                onPlayTrack = { track ->
-                                    viewModel.playTracks(context, listOf(track))
-                                },
-                                onPlayList = { list, index ->
-                                    viewModel.playTracks(context, list, index)
-                                },
                                 onOpenSearch = { serviceId ->
                                     viewModel.selectService(serviceId)
                                     tab = 1
-                                },
-                                onOpenTheme = { showThemeSheet = true },
-                                onOpenLibrary = { tab = 2 },
-                                onOpenPlayer = { if (player.hasTrack) showPlayer = true },
-                                onToggle = { MusicPlayerController.toggle(context) },
-                                onImport = { folderLauncher.launch(null) },
-                                onImportFile = { fileLauncher.launch(arrayOf("audio/*")) }
+                                }
                             )
                         }
 

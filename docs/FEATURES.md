@@ -11,10 +11,11 @@ Screenshots of the main screens are stored in [`images/screenshots`](images/scre
 
 ### Home
 
-Shows a greeting, the search entry and the theme shortcut. The main card offers **Continue
-listening** with artwork, progress and a play button. Below it: recently played, service shortcuts,
-recently added and downloaded music. The shell is dark-first with a docked bottom navigation bar
-(Home, Search, Library, Playlists, Profile) and a mini-player above it.
+A compact launcher with only the platform shortcuts, laid out as wrapping chips. Tapping a platform
+opens Search for that service; **All** opens Search with the default service. There is no greeting,
+brand heading, search box or media carousel on Home — those live in the Search, Library and
+Playlists tabs, the mini-player and Profile. The shell is dark-first with a docked bottom navigation
+bar (Home, Search, Library, Playlists, Profile) and a mini-player above it.
 
 <img src="images/screenshots/01-discover.png" width="260" alt="Discover screen">
 
