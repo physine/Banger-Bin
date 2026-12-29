@@ -1282,7 +1282,7 @@ class CommandEngine(
 
     // region search / library / tags / controls
 
-    private fun executeSearch(plan: CommandPlan): CommandOutcome {
+    private suspend fun executeSearch(plan: CommandPlan): CommandOutcome {
         val params = plan.params
         val query = params.query?.trim().orEmpty().ifBlank { targetLabel(params) }
         if (query.isBlank()) {
@@ -1293,6 +1293,23 @@ class CommandEngine(
                 message = "Showing local matches for \"$query\".",
                 libraryFilter = CommandLibraryFilter.Text(query)
             )
+        }
+        if (params.source == null) {
+            val hasLocal = trackDao.getAll().any { track ->
+                CommandLibraryFilterMatcher.matches(
+                    track = track,
+                    filter = CommandLibraryFilter.Text(query),
+                    genres = emptyList()
+                )
+            }
+            if (hasLocal) {
+                return CommandOutcome(
+                    message = "Showing local matches for \"$query\". Search online for more.",
+                    openSearchQuery = query,
+                    openSearchServiceId = null,
+                    libraryFilter = CommandLibraryFilter.Text(query)
+                )
+            }
         }
         val serviceId = params.source?.let { serviceIdForSource(it) }
         return CommandOutcome(

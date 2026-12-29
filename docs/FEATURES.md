@@ -306,6 +306,10 @@ speech button, recent commands, example chips and a settings gear.
   lossless source. `bin this and download the flac` confirms, removes the track from the library,
   playlists and live playback queue (local in-place files are not deleted; removing the playing
   track advances to the next queued song), then starts the lossless search.
+- **Search**: plain `search …` checks local title/artist/album matches first. If there are local
+  hits, the Library opens with a command-filter chip and the snackbar offers **Open search** for the
+  online sources; otherwise the Search tab opens with the query. `search local …` always stays
+  local, and naming YouTube/SoundCloud/Bandcamp goes straight to that source.
 - **Filters, tags and radio**: `show my flac tracks`, `missing genre`, `downloaded last week` and
   `artists I haven't played in 3 months` open Your Library with a clearable command-filter chip.
   `set genre of this track to …` and `mark version as Live` update metadata manually (undo

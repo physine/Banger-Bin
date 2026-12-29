@@ -320,7 +320,7 @@ class CommandViewModel : ViewModel() {
             _events.tryEmit(CommandUiEvent.OpenLibrary(outcome.libraryFilter))
         }
         val autoOpenSearch = outcome.openSearchQuery != null &&
-            plan.intent == CommandIntent.SEARCH
+            plan.intent == CommandIntent.SEARCH && outcome.libraryFilter == null
         if (autoOpenSearch) {
             _events.tryEmit(
                 CommandUiEvent.OpenSearch(outcome.openSearchQuery!!, outcome.openSearchServiceId)
