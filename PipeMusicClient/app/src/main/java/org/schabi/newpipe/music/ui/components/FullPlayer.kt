@@ -113,7 +113,9 @@ fun FullPlayer(
     modifier: Modifier = Modifier,
     /** "P3 / 12" when the song is a part of a multi-part video. */
     partLabel: String? = null,
-    onParts: (() -> Unit)? = null
+    onParts: (() -> Unit)? = null,
+    /** Swipe-right action; defaults to the previous button's behaviour. */
+    onSwipePrevious: (() -> Unit)? = null
 ) {
     val track = state.current ?: return
     val colors = MaterialTheme.colorScheme
@@ -227,8 +229,11 @@ fun FullPlayer(
                     .size(artSize)
                     .align(Alignment.CenterHorizontally)
                     .swipeToChangeTrack(
+                        rotationEnabled = true,
+                        scaleDown = 0.06f,
+                        fade = 0.22f,
                         onNext = onNext,
-                        onPrevious = onPrevious
+                        onPrevious = onSwipePrevious ?: onPrevious
                     )
                     .shadow(30.dp, RoundedCornerShape(34.dp), clip = false)
             ) {

@@ -82,7 +82,12 @@ fun MiniPlayer(
             Row(
                 modifier = Modifier
                     .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .swipeToChangeTrack(onNext = onNext, onPrevious = onPrevious),
+                    .swipeToChangeTrack(
+                        scaleDown = 0.02f,
+                        fade = 0.1f,
+                        onNext = onNext,
+                        onPrevious = onPrevious
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Artwork(

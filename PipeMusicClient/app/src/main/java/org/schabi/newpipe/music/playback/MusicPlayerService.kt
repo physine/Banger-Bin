@@ -165,6 +165,7 @@ class MusicPlayerService : Service(), Player.Listener {
             ACTION_TOGGLE -> toggle()
             ACTION_NEXT -> skipNext()
             ACTION_PREVIOUS -> skipPrevious()
+            ACTION_PREVIOUS_TRACK -> skipPrevious(force = true)
             ACTION_SEEK -> seek(intent.getLongExtra(EXTRA_POSITION, 0))
             ACTION_SET_REPEAT -> {
                 queue.setRepeatMode(intent.getIntExtra(EXTRA_REPEAT, PlaybackQueue.REPEAT_ALL))
@@ -498,8 +499,8 @@ class MusicPlayerService : Service(), Player.Listener {
         }
     }
 
-    private fun skipPrevious() {
-        if (player.currentPosition > 3_000) {
+    private fun skipPrevious(force: Boolean = false) {
+        if (!force && player.currentPosition > 3_000) {
             player.seekTo(0)
             publish()
             return
@@ -956,6 +957,7 @@ class MusicPlayerService : Service(), Player.Listener {
         const val ACTION_TOGGLE = "org.schabi.newpipe.music.TOGGLE"
         const val ACTION_NEXT = "org.schabi.newpipe.music.NEXT"
         const val ACTION_PREVIOUS = "org.schabi.newpipe.music.PREVIOUS"
+        const val ACTION_PREVIOUS_TRACK = "org.schabi.newpipe.music.PREVIOUS_TRACK"
         const val ACTION_SEEK = "org.schabi.newpipe.music.SEEK"
         const val ACTION_SET_REPEAT = "org.schabi.newpipe.music.SET_REPEAT"
         const val ACTION_TOGGLE_SHUFFLE = "org.schabi.newpipe.music.TOGGLE_SHUFFLE"

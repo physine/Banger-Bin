@@ -109,6 +109,17 @@ object MusicPlayerController {
         send(context, MusicPlayerService.ACTION_PREVIOUS)
     }
 
+    /**
+     * Moves to the previous queue entry even when the current track is past the usual
+     * restart-current threshold. Used by the now-playing swipe gesture.
+     */
+    fun previousTrack(context: Context) {
+        if (!_state.value.hasTrack) {
+            return
+        }
+        send(context, MusicPlayerService.ACTION_PREVIOUS_TRACK)
+    }
+
     fun seekTo(context: Context, positionMs: Long) {
         if (!_state.value.hasTrack) {
             return

@@ -768,7 +768,9 @@ fun MusicApp(
                                     state = player,
                                     onOpen = { showPlayer = true },
                                     onToggle = { MusicPlayerController.toggle(context) },
-                                    onPrevious = { MusicPlayerController.previous(context) },
+                                    onPrevious = {
+                                        MusicPlayerController.previousTrack(context)
+                                    },
                                     onNext = { MusicPlayerController.next(context) }
                                 )
                             }
@@ -850,6 +852,7 @@ fun MusicApp(
                 onToggle = { MusicPlayerController.toggle(context) },
                 onNext = { MusicPlayerController.next(context) },
                 onPrevious = { MusicPlayerController.previous(context) },
+                onSwipePrevious = { MusicPlayerController.previousTrack(context) },
                 onSeek = { position -> MusicPlayerController.seekTo(context, position) },
                 onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
                 onShuffle = { MusicPlayerController.toggleShuffle(context) },
