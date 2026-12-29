@@ -103,6 +103,9 @@ class CommandLocalParser {
             plan(CommandIntent.PREVIOUS, CommandParams(), raw)
         Regex("^(stop|stop playback|stop music)$").matches(lower) ->
             plan(CommandIntent.STOP, CommandParams(), raw)
+        Regex("^(?:clear|empty)(?:\\s+the)?\\s+(?:queue|play queue|playback queue)$")
+            .matches(lower) ->
+            plan(CommandIntent.CLEAR_QUEUE, CommandParams(), raw, requiresConfirmation = true)
         else -> null
     }
 

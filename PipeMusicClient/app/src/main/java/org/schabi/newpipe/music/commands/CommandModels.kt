@@ -24,6 +24,7 @@ enum class CommandIntent(val aiAllowed: Boolean) {
     NEXT(false),
     PREVIOUS(false),
     STOP(false),
+    CLEAR_QUEUE(false),
     VOLUME(false),
     MUTE(false),
     SHUFFLE(false),

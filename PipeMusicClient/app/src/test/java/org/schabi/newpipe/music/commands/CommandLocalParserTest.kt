@@ -127,6 +127,9 @@ class CommandLocalParserTest {
         assertEquals(CommandIntent.STOP, plan("stop").intent)
         assertEquals(CommandIntent.LIKE, plan("like this").intent)
         assertEquals(CommandIntent.UNLIKE, plan("unlike").intent)
+        val clear = plan("clear the queue")
+        assertEquals(CommandIntent.CLEAR_QUEUE, clear.intent)
+        assertTrue(clear.requiresConfirmation)
     }
 
     @Test

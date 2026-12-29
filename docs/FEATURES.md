@@ -277,10 +277,9 @@ speech button, recent commands, example chips and a settings gear.
 
 - **Offline fast path** (`CommandLocalParser`): play/pause/resume/next/previous/stop, volume/mute,
   sleep timer set/cancel, shuffle/repeat, `play …`, `play album …`, `search …`, `play next …`,
-  `add … to queue`,
-  `bin this`, `download this`, like/unlike, common `create playlist …` phrasings, `make a …
-  mix, no slowed`, library filters, tag edits and `radio from this song`. It needs no network or
-  API key.
+  `add … to queue`, `clear the queue`, `bin this`, `download this`, like/unlike, common
+  `create playlist …` phrasings, `make a … mix, no slowed`, library filters, tag edits and
+  `radio from this song`. It needs no network or API key.
 - **DeepSeek planner**: commands the fast path cannot express go to the configured DeepSeek model.
   Only the command text and minimal context (current title/artist, source names, canonical genres
   and an empty plugin list) are sent. The model must return strict JSON with an allowlisted intent,
@@ -290,7 +289,8 @@ speech button, recent commands, example chips and a settings gear.
 - **Confirmation**: create-playlist, mix, bin and lossless/batch download actions show a preview
   with the resolved track count or target before running. The sheet displays progress (“Searching
   Mallgrab…”, “Creating …”) and can be cancelled. A settings toggle controls confirmation for
-  destructive bin actions; large playlist/mix actions always preview.
+  destructive bin actions; clearing the queue always previews, and large playlist/mix actions
+  always preview.
 - **Resolution**: Room is searched with normalized/fuzzy title, artist and version tags; the
   search then falls back to the selected extractor source. Requested version tags must match
   exactly, excluded tags are never added, and untagged variants are not silently accepted.

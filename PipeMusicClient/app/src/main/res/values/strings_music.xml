@@ -627,7 +627,7 @@
     <string name="pm_command_ai_toggle_sub">Handles complex requests with your saved DeepSeek key.</string>
     <string name="pm_command_ai_no_key">Add a DeepSeek API key in Profile → Metadata enrichment first.</string>
     <string name="pm_command_confirm_toggle">Confirm destructive commands</string>
-    <string name="pm_command_confirm_toggle_sub">Ask before binning tracks or destructive library edits.</string>
+    <string name="pm_command_confirm_toggle_sub">Ask before binning tracks or clearing the queue.</string>
     <string name="pm_command_clear_history">Clear command history</string>
     <string name="pm_command_confirm">Confirm</string>
     <string name="pm_command_cancel">Cancel</string>

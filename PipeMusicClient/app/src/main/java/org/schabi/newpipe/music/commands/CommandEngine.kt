@@ -112,7 +112,7 @@ class CommandEngine(
 
     fun requiresConfirmation(plan: CommandPlan): Boolean = when (plan.intent) {
         CommandIntent.UNKNOWN -> false
-        CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX -> true
+        CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX, CommandIntent.CLEAR_QUEUE -> true
         CommandIntent.BIN_TRACK ->
             preferences.commandConfirmDestructive.value || plan.params.lossless
         CommandIntent.DOWNLOAD ->
@@ -177,6 +177,7 @@ class CommandEngine(
             } else {
                 "Cancel the sleep timer?"
             }
+            CommandIntent.CLEAR_QUEUE -> "Clear the playback queue?"
             CommandIntent.UNKNOWN -> "I couldn't map that command."
             else -> "Run ${plan.intent.name}?"
         }
@@ -214,6 +215,7 @@ class CommandEngine(
                 CommandIntent.NEXT -> executeNext()
                 CommandIntent.PREVIOUS -> executePrevious()
                 CommandIntent.STOP -> executeStop()
+                CommandIntent.CLEAR_QUEUE -> executeClearQueue()
                 CommandIntent.VOLUME -> executeVolume(plan)
                 CommandIntent.MUTE -> executeMute(plan)
                 CommandIntent.SHUFFLE -> executeShuffle(plan)
@@ -1423,6 +1425,15 @@ class CommandEngine(
         }
         MusicPlayerController.stop(context)
         return CommandOutcome("Stopped playback.")
+    }
+
+    private fun executeClearQueue(): CommandOutcome {
+        val state = MusicPlayerController.state.value
+        if (state.queue.isEmpty()) {
+            return CommandOutcome("The queue is already empty.")
+        }
+        MusicPlayerController.removeTracksFromQueue(context, state.queue.map { it.id })
+        return CommandOutcome("Queue cleared.")
     }
 
     private fun executeVolume(plan: CommandPlan): CommandOutcome {
