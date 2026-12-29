@@ -232,7 +232,7 @@ class GitHubClient(
         .header("Authorization", "Bearer $token")
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "PipeMusic")
+        .header("User-Agent", "Banger Bin")
 
     private fun <T> execute(request: Request, block: (Response) -> T): T =
         http.newCall(request).execute().use { response ->
@@ -295,6 +295,6 @@ class GitHubRemoteStore(
 
     companion object {
         const val DEFAULT_PATH = "pipemusic/library.json"
-        const val COMMIT_MESSAGE = "Update PipeMusic library"
+        const val COMMIT_MESSAGE = "Update Banger Bin library"
     }
 }

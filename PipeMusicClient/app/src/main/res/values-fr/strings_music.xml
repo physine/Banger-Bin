@@ -209,7 +209,7 @@
     <string name="pm_support_platforms_sub">YouTube, SoundCloud, Bandcamp, BiliBili et plus</string>
     <string name="pm_license">Licences</string>
     <string name="pm_license_sub">GPL-3.0 · Basé sur PipePipe / NewPipe</string>
-    <string name="pm_about_app">À propos de PipeMusic</string>
+    <string name="pm_about_app">À propos de Banger Bin</string>
     <string name="pm_version_fmt">Version %1$s</string>
     <string name="pm_profile_note">Les fichiers musicaux sont stockés dans le stockage privé de l\'app et supprimés à la désinstallation.</string>
     <string name="pm_quality_high">Élevée (la meilleure disponible)</string>
@@ -348,7 +348,7 @@
     <string name="pm_update_checking">Vérification…</string>
     <string name="pm_auto_update">Vérifier automatiquement</string>
     <string name="pm_auto_update_sub">Vérifier les nouvelles versions sur GitHub une fois par jour</string>
-    <string name="pm_update_available_title">PipeMusic %1$s est disponible</string>
+    <string name="pm_update_available_title">Banger Bin %1$s est disponible</string>
     <string name="pm_update_current_version">Version installée : %1$s</string>
     <string name="pm_update_download">Télécharger</string>
     <string name="pm_update_skip">Ignorer cette version</string>

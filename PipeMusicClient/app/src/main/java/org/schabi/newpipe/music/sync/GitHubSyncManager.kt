@@ -301,7 +301,7 @@ class GitHubSyncManager(
                     config.branch
                 ),
                 baseStore = stateStore,
-                clientName = "PipeMusic ${BuildConfig.VERSION_NAME}"
+                clientName = "Banger Bin ${BuildConfig.VERSION_NAME}"
             )
             val report = engine.sync()
             Log.i(TAG, "Sync done (uploaded=${report.uploaded}, local=${report.changedLocal})")
@@ -402,11 +402,11 @@ class GitHubSyncManager(
         private const val FOREGROUND_INTERVAL_MS = 10 * 60_000L
 
         const val DEFAULT_REPO = "pipemusic-sync"
-        const val REPO_DESCRIPTION = "PipeMusic playlists and favourites (synced by the app)"
+        const val REPO_DESCRIPTION = "Banger Bin playlists and favourites (synced by the app)"
 
         /** Page that creates a classic token with the repo scope, prefilled. */
         const val TOKEN_URL =
-            "https://github.com/settings/tokens/new?scopes=repo&description=PipeMusic%20sync"
+            "https://github.com/settings/tokens/new?scopes=repo&description=Banger%20Bin%20sync"
     }
 }
 

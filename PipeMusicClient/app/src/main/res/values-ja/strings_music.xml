@@ -209,7 +209,7 @@
     <string name="pm_support_platforms_sub">YouTube、SoundCloud、Bandcamp、BiliBili など</string>
     <string name="pm_license">ライセンス</string>
     <string name="pm_license_sub">GPL-3.0 · PipePipe / NewPipe ベース</string>
-    <string name="pm_about_app">PipeMusic について</string>
+    <string name="pm_about_app">Banger Bin について</string>
     <string name="pm_version_fmt">バージョン %1$s</string>
     <string name="pm_profile_note">音楽ファイルはアプリのプライベート保存領域に保存され、アプリをアンインストールすると削除されます。</string>
     <string name="pm_quality_high">高音質（利用可能な最高）</string>
@@ -348,7 +348,7 @@
     <string name="pm_update_checking">確認中…</string>
     <string name="pm_auto_update">自動的に確認</string>
     <string name="pm_auto_update_sub">1 日 1 回 GitHub の新しいリリースを確認</string>
-    <string name="pm_update_available_title">PipeMusic %1$s が利用可能です</string>
+    <string name="pm_update_available_title">Banger Bin %1$s が利用可能です</string>
     <string name="pm_update_current_version">インストール済みのバージョン: %1$s</string>
     <string name="pm_update_download">ダウンロード</string>
     <string name="pm_update_skip">このバージョンをスキップ</string>

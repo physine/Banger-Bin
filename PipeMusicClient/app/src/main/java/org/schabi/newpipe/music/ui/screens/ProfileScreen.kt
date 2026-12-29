@@ -223,7 +223,7 @@ fun ProfileScreen(
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text(
-                            text = "PipeMusic",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineSmall,
                             color = Color.White
                         )
@@ -891,7 +891,7 @@ fun ProfileScreen(
     if (aboutDialog) {
         AlertDialog(
             onDismissRequest = { aboutDialog = false },
-            title = { Text("PipeMusic") },
+            title = { Text(stringResource(R.string.app_name)) },
             text = {
                 Text(
                     stringResource(
