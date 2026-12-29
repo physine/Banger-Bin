@@ -172,8 +172,9 @@ black surfaces (#121212 with charcoal cards) regardless of the chosen accent, so
 the Spotify-inspired shell. Nine preset themes (including the default **Emerald** for new installs),
 a custom accent colour with an HSV picker and hex input, light, dark, system and AMOLED modes,
 Android 12+ dynamic colour and optional artwork-based tinting are available. All choices persist
-across restarts. No Spotify logos, artwork, audio or trademarks are included, and Banger Bin is not
-affiliated with Spotify.
+across restarts. The launcher icon is an original bin-wearing cat mascot in a black/green palette,
+with adaptive, legacy and monochrome variants. No Spotify or Napster logos, artwork, audio or
+trademarks are included, and Banger Bin is not affiliated with either service.
 
 <img src="images/screenshots/04-theme.png" width="260" alt="Theme and appearance settings">
 
