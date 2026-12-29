@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
@@ -61,32 +62,36 @@ fun AuroraBackground(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.4f
-    val glow = if (dark) 0.30f else 0.16f
+    val glow = 0.16f
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.primary.copy(alpha = glow),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.92f, size.height * 0.02f),
-                        radius = size.width * 1.05f
+                // Dark mode uses the flat black shell of the Spotify-inspired design; the soft
+                // aurora is kept only for light themes where it still reads as depth.
+                if (!dark) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.primary.copy(alpha = glow),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.92f, size.height * 0.02f),
+                            radius = size.width * 1.05f
+                        )
                     )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.tertiary.copy(alpha = glow * 0.55f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.05f, size.height * 0.55f),
-                        radius = size.width * 0.95f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.tertiary.copy(alpha = glow * 0.55f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.05f, size.height * 0.55f),
+                            radius = size.width * 0.95f
+                        )
                     )
-                )
+                }
             }
     ) {
         content()
@@ -288,14 +293,15 @@ fun ServiceChip(
             .clip(CircleShape)
             .clickable { onClick() },
         shape = CircleShape,
-        color = if (selected) colors.primary else colors.surfaceContainerHigh,
-        contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-        border = if (selected) null else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f))
+        color = if (selected) colors.onSurface else colors.surfaceContainerHigh,
+        contentColor = if (selected) colors.surface else colors.onSurface,
+        border = null
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
     }
 }

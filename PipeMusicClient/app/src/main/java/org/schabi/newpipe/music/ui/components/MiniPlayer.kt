@@ -1,6 +1,5 @@
 package org.schabi.newpipe.music.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,17 +18,15 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +34,10 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.music.playback.MusicPlayerController
 import org.schabi.newpipe.music.playback.PlayerUiState
 
+/**
+ * Spotify-style now-playing bar: full-width charcoal strip above the bottom navigation, a thin
+ * progress line on top, artwork on the left, text in the middle and white transport controls.
+ */
 @Composable
 fun MiniPlayer(
     state: PlayerUiState,
@@ -57,47 +58,42 @@ fun MiniPlayer(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
             .clickable { onOpen() },
-        color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(20.dp),
-        tonalElevation = 4.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
+        color = colors.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(colors.primary.copy(alpha = 0.14f))
+                    .background(colors.outlineVariant.copy(alpha = 0.55f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress.coerceAtLeast(0.015f))
+                        .fillMaxWidth(progress)
                         .height(2.dp)
-                        .background(
-                            brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                listOf(colors.primary, colors.tertiary)
-                            )
-                        )
+                        .background(colors.primary)
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Artwork(
                     source = track.artworkUri ?: track.thumbnailUrl,
-                    size = 44.dp,
-                    modifier = Modifier.size(44.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    size = 42.dp,
+                    modifier = Modifier.size(42.dp),
+                    shape = RoundedCornerShape(4.dp)
                 )
                 Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -115,23 +111,13 @@ fun MiniPlayer(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = track.artist,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (state.audioQuality != null) {
-                                Spacer(Modifier.width(6.dp))
-                                QualityBadge(
-                                    quality = state.audioQuality,
-                                    compact = true
-                                )
-                            }
-                        }
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {

@@ -1,8 +1,6 @@
 package org.schabi.newpipe.music.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,9 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -28,8 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,9 +45,8 @@ val MusicTabs = listOf(
 )
 
 /**
- * Edge-to-edge docked navigation bar: a full-width dark surface with a hairline divider and a
- * small pill behind the selected icon. Unlike the previous floating pill it is anchored to the
- * navigation-bar inset, which leaves the mini-player directly above it like a now-playing dock.
+ * Spotify-style bottom navigation: a flat black bar with white active items and gray inactive
+ * items. No floating pill, so the mini-player above it reads as the now-playing dock.
  */
 @Composable
 fun MusicBottomBar(
@@ -64,20 +57,20 @@ fun MusicBottomBar(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = colors.surfaceContainer.copy(alpha = 0.98f),
+        color = colors.background,
         tonalElevation = 0.dp,
-        shadowElevation = 12.dp
+        shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
             HorizontalDivider(
                 thickness = 1.dp,
-                color = colors.outlineVariant.copy(alpha = 0.22f)
+                color = colors.outlineVariant.copy(alpha = 0.35f)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp)
-                    .padding(top = 5.dp, bottom = 7.dp),
+                    .padding(top = 7.dp, bottom = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -92,36 +85,29 @@ fun MusicBottomBar(
                                 onClick = { onSelect(index) },
                                 role = Role.Tab
                             )
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 1.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(46.dp)
-                                .height(28.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) {
-                                        colors.primary.copy(alpha = 0.16f)
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = label,
-                                tint = if (active) colors.primary else colors.onSurfaceVariant,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(2.dp))
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = label,
+                            tint = if (active) {
+                                colors.onSurface
+                            } else {
+                                colors.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
+                            modifier = Modifier.size(23.dp)
+                        )
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (active) colors.primary else colors.onSurfaceVariant,
+                            color = if (active) {
+                                colors.onSurface
+                            } else {
+                                colors.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
                             maxLines = 1
                         )
                     }

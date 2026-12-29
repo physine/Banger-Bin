@@ -699,8 +699,6 @@ fun MusicApp(
                                             Modifier
                                         }
                                     )
-                                    .padding(horizontal = 12.dp)
-                                    .padding(top = 6.dp, bottom = 4.dp)
                             ) {
                                 MiniPlayer(
                                     state = player,
