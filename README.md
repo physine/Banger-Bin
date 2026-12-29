@@ -1,17 +1,20 @@
-# PipeMusic
+# Banger Bin
 
-PipeMusic is a music-first Android app built on top of the PipePipe codebase. It keeps the
-multi-platform extraction and download engine, but replaces the video-oriented interface with a
-focused listening experience: search for music, stream audio, download tracks for offline use,
-import a local folder, organize playlists, and personalize the interface with themes.
+Banger Bin is the personal app name for this music-first Android fork of PipeMusic, which is built
+on top of the PipePipe codebase. It keeps the multi-platform extraction and download engine, but
+replaces the video-oriented interface with a focused listening experience: search for music, stream
+audio, download tracks for offline use, add local folders in place, organize playlists, and
+personalize the interface with themes.
 
-This repository is the PipeMusic fork. The original PipePipe project remains the upstream
-source for the extraction engine and much of the low-level platform integration.
+The repository, Gradle modules, package ID, sync format (`pipemusic.library`) and release channel
+retain the PipeMusic names for update compatibility and to keep upstream attribution clear; the
+launcher label and user-facing app name are **Banger Bin**. The original PipePipe project remains
+the upstream source for the extraction engine and much of the low-level platform integration.
 
 ## Relationship to PipePipe and NewPipe
 
 ```text
-NewPipe  ->  PipePipe  ->  PipeMusic
+NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (personal app name)
 ```
 
 - **NewPipe** is the original libre YouTube/streaming client.
@@ -21,9 +24,11 @@ NewPipe  ->  PipePipe  ->  PipeMusic
   and playback/download primitives, while the user-facing Android app is a new Compose-based
   music player. Video playback, subscriptions, comments and channel pages are not exposed in the
   product UI.
+- **Banger Bin** is the personal display name of this PipeMusic fork. The underlying project,
+  package and sync protocol are still PipeMusic, and the app remains GPL-3.0.
 
-PipeMusic is **not affiliated with or endorsed by** the PipePipe or NewPipe projects. Upstream
-copyright notices and the GPL-3.0 license are preserved.
+Banger Bin / this repository is **not affiliated with or endorsed by** the PipeMusic, PipePipe or
+NewPipe projects. Upstream copyright notices and the GPL-3.0 license are preserved.
 
 English is the primary language of this repository. A Chinese companion document is available at
 [README.zh-CN.md](README.zh-CN.md); when the two differ, the English version is authoritative.
@@ -209,12 +214,13 @@ Run the unit tests and lint:
   uninstalled. If “Ask where to download” is enabled, files are written into the folder you pick
   and remain there independently of the app. Local in-place library files always remain owned by
   you.
-- The application is delivered as a debug APK from source; it is not an official PipePipe or
-  NewPipe release.
+- The application is delivered as a debug APK from source; it is not an official PipeMusic,
+  PipePipe or NewPipe release.
 
 ## License
 
-PipeMusic is distributed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+Banger Bin is a fork of PipeMusic and is distributed under the GNU General Public License v3.0.
+See [LICENSE](LICENSE).
 
 Upstream projects:
 
