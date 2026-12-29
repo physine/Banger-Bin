@@ -50,6 +50,20 @@ class GenreFilterTest {
     }
 
     @Test
+    fun optionsAreSortedByListeningFrequencyWithinTheListing() {
+        val byPlays = listOf(
+            track(1).copy(playCount = 5),
+            track(2).copy(playCount = 10),
+            track(3).copy(playCount = 2)
+        )
+        // Hip-Hop = 5 + 2 plays, R&B = 5, Rock = 10.
+        assertEquals(
+            listOf("Rock", "Hip-Hop", "R&B"),
+            genresInTracks(byPlays, genresByTrack)
+        )
+    }
+
+    @Test
     fun filteringMatchesAnyGenreOnTheSongCaseInsensitively() {
         assertEquals(listOf(1L, 3L), filterTracksByGenre(tracks, genresByTrack, "Hip-Hop").map { it.id })
         assertEquals(listOf(2L), filterTracksByGenre(tracks, genresByTrack, "rock").map { it.id })

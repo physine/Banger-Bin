@@ -4,6 +4,7 @@ import org.schabi.newpipe.music.data.db.ArtistEntity
 import org.schabi.newpipe.music.data.db.ArtistRole
 import org.schabi.newpipe.music.data.db.AudioFileEntity
 import org.schabi.newpipe.music.data.db.GenreEntity
+import org.schabi.newpipe.music.data.db.GenreWithCountRow
 import org.schabi.newpipe.music.data.db.MusicDatabase
 import org.schabi.newpipe.music.data.db.TrackArtistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
@@ -132,13 +133,14 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
         }
 
     suspend fun genres(): List<GenreSummary> =
-        genreDao.getWithCounts().filter { it.trackCount > 0 }.map {
+        sortGenresByListening(genreDao.getWithCounts().filter { it.trackCount > 0 }).map {
             GenreSummary(
                 genreId = it.genreId,
                 name = it.name,
                 colorHex = it.colorHex,
                 trackCount = it.trackCount,
-                totalDurationMs = it.totalDurationMs
+                totalDurationMs = it.totalDurationMs,
+                playCount = it.playCount
             )
         }
 
@@ -150,7 +152,12 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
 
     fun observeGenres(): Flow<List<GenreSummary>> =
         db.invalidationTracker
-            .createFlow("music_genres", "music_track_genres", "music_tracks")
+            .createFlow(
+                "music_genres",
+                "music_track_genres",
+                "music_tracks",
+                "music_track_stats"
+            )
             .mapLatest { genres() }
             .distinctUntilChanged()
 
@@ -305,3 +312,10 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
         return if (descending) ascending.reversed() else ascending
     }
 }
+
+/** Most-listened genres first; equal listening counts fall back to case-insensitive name. */
+internal fun sortGenresByListening(rows: List<GenreWithCountRow>): List<GenreWithCountRow> =
+    rows.sortedWith(
+        compareByDescending<GenreWithCountRow> { it.playCount }
+            .thenBy { it.name.lowercase(Locale.ROOT) }
+    )

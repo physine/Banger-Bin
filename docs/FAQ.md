@@ -69,6 +69,9 @@ Inside any song listing (Library, Folders, a playlist, Liked Songs, an artist/ge
 or Add songs), the genre chip row is contextual: it only offers genres attached to songs in that
 listing, plus **All genres**. Pick one to filter the list; Play all and Shuffle then act on the
 filtered songs. If none of those songs have genre labels, the row reads **No genres in this list**.
+Genres are sorted by listening frequency: Your Library → Genres uses the all-time play count of all
+songs in each genre (most played first, alphabetical on ties), and each listing's genre chips use
+the same play-count order for the songs in that listing. Each genre row shows its total plays.
 
 ### Can DeepSeek clean up messy titles, artists and genres?
 

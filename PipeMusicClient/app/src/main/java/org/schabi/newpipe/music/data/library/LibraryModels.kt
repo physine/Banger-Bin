@@ -32,7 +32,9 @@ data class GenreSummary(
     val name: String,
     val colorHex: String?,
     val trackCount: Int,
-    val totalDurationMs: Long
+    val totalDurationMs: Long,
+    /** Total plays of every song attached to this genre; drives the genre-list order. */
+    val playCount: Long = 0
 )
 
 data class AlbumSummary(

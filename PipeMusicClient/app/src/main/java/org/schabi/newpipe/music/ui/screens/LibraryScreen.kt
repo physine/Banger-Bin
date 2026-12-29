@@ -861,8 +861,9 @@ private fun LibraryGenreRow(genre: GenreSummary, onClick: () -> Unit) {
     LibraryGroupRow(
         name = genre.name,
         summary = stringResource(
-            R.string.pm_playlist_summary,
+            R.string.pm_genre_summary,
             genre.trackCount,
+            genre.playCount,
             formatTotalDuration(context, genre.totalDurationMs)
         ),
         icon = Icons.Rounded.MusicNote,

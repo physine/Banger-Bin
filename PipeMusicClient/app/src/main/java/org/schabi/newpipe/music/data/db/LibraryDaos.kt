@@ -19,7 +19,9 @@ data class GenreWithCountRow(
     val name: String,
     val colorHex: String?,
     val trackCount: Int,
-    val totalDurationMs: Long
+    val totalDurationMs: Long,
+    /** Sum of the play counts of all songs in the genre. */
+    val playCount: Long = 0
 )
 
 data class AlbumWithCountRow(
@@ -199,10 +201,12 @@ interface GenreDao {
     @Query(
         "SELECT g.genreId AS genreId, g.name AS name, g.colorHex AS colorHex, " +
             "COUNT(DISTINCT tg.trackId) AS trackCount, " +
-            "COALESCE(SUM(t.durationMs), 0) AS totalDurationMs " +
+            "COALESCE(SUM(t.durationMs), 0) AS totalDurationMs, " +
+            "COALESCE(SUM(COALESCE(s.playCount, t.playCount, 0)), 0) AS playCount " +
             "FROM music_genres g " +
             "LEFT JOIN music_track_genres tg ON tg.genreId = g.genreId " +
             "LEFT JOIN music_tracks t ON t.id = tg.trackId " +
+            "LEFT JOIN music_track_stats s ON s.trackId = tg.trackId " +
             "GROUP BY g.genreId ORDER BY g.name COLLATE NOCASE ASC"
     )
     suspend fun getWithCounts(): List<GenreWithCountRow>

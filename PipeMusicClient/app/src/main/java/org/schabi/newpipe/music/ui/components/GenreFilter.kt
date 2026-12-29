@@ -29,22 +29,35 @@ import java.util.Locale
 
 /**
  * Genres available inside one listing. Only genres attached to the supplied tracks are returned,
- * so a playlist or artist page never offers an unrelated global genre.
+ * so a playlist or artist page never offers an unrelated global genre. Genres are ordered by how
+ * often their songs in this listing have been played (most first), then alphabetically.
  */
 internal fun genresInTracks(
     tracks: List<TrackEntity>,
     genresByTrack: Map<Long, List<String>>
 ): List<String> {
     val unique = LinkedHashMap<String, String>()
+    val playsByGenre = HashMap<String, Long>()
     tracks.forEach { track ->
+        val plays = track.playCount.coerceAtLeast(0).toLong()
+        val seenOnTrack = HashSet<String>()
         genresByTrack[track.id].orEmpty().forEach { raw ->
             val name = raw.trim()
             if (name.isNotEmpty()) {
-                unique.putIfAbsent(name.lowercase(Locale.ROOT), name)
+                val key = name.lowercase(Locale.ROOT)
+                if (seenOnTrack.add(key)) {
+                    unique.putIfAbsent(key, name)
+                    playsByGenre[key] = (playsByGenre[key] ?: 0L) + plays
+                }
             }
         }
     }
-    return unique.values.sortedBy { it.lowercase(Locale.ROOT) }
+    return unique.entries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, String>> { playsByGenre[it.key] ?: 0L }
+                .thenBy { it.value.lowercase(Locale.ROOT) }
+        )
+        .map { it.value }
 }
 
 /** The selected genre if it still exists in [availableGenres], otherwise null. */

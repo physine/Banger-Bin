@@ -53,7 +53,10 @@ duration; tapping an artist opens a page with their tracks, albums and Play all 
 page shows its songs, top artists (tappable to open the artist) and albums, again with Play all and
 Shuffle. Genres are read from embedded local-file tags and from genre words in online service tags
 (Bandcamp, SoundCloud, YouTube keywords); every song also has **Edit genres** in its ⋮ menu, which
-replaces the song's genres manually. Genres with no remaining songs are hidden.
+replaces the song's genres manually. Genres with no remaining songs are hidden. The **Genres**
+browser sorts by all-time listening frequency: the sum of play counts of every song in the genre,
+most-listened first with alphabetical ties. Each genre row shows its play count, and the genre
+filter chips inside a song listing use the same frequency order for the songs in that listing.
 
 Every song listing — Library lists and Folders, playlist pages, Liked Songs, artist/genre pages,
 Downloads and Add songs — has a genre chip row. Its options are limited to genres actually

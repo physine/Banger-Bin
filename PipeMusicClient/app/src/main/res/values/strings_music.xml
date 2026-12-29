@@ -142,6 +142,7 @@
     <string name="pm_genre_label">Genre</string>
     <string name="pm_artists_count">%1$d artists</string>
     <string name="pm_genres_count">%1$d genres</string>
+    <string name="pm_genre_summary">%1$d songs · %2$d plays · %3$s</string>
     <string name="pm_genre_filter_all">All genres</string>
     <string name="pm_genre_filter_empty">No genres in this list</string>
     <string name="pm_artists_empty_title">No artists yet</string>
