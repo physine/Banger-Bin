@@ -99,20 +99,20 @@ fun FailedDownloadsPanel(
 
 @Composable
 fun DeleteFailedDownloadsDialog(
-    failedCount: Int,
+    title: String,
+    message: String,
+    confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pm_downloads_delete_failed_title)) },
-        text = {
-            Text(stringResource(R.string.pm_downloads_delete_failed_message, failedCount))
-        },
+        title = { Text(title) },
+        text = { Text(message) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
-                    text = stringResource(R.string.pm_action_delete),
+                    text = confirmLabel,
                     color = MaterialTheme.colorScheme.error
                 )
             }

@@ -484,9 +484,6 @@ fun MusicApp(
                                 onRetryFailed = { failed ->
                                     retryFailedDownloads(failed, detailId, playlist?.name)
                                 },
-                                onDeleteFailed = { failed ->
-                                    viewModel.clearFailedDownloads(failed)
-                                },
                                 folderRule = detailId?.let { id ->
                                     downloadRules[DownloadRuleKeys.playlist(id)]
                                 },

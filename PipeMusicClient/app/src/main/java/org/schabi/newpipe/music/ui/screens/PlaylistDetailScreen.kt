@@ -105,7 +105,6 @@ fun PlaylistDetailScreen(
     onRemoveTracks: (List<TrackEntity>) -> Unit = {},
     onDownloadAll: (List<TrackEntity>) -> Unit = {},
     onRetryFailed: (List<TrackEntity>) -> Unit = {},
-    onDeleteFailed: (List<TrackEntity>) -> Unit = {},
     folderRule: String? = null,
     onFolderRuleChange: (String?) -> Unit = {},
     linkedSourceName: String? = null,
@@ -616,11 +615,16 @@ fun PlaylistDetailScreen(
 
     if (deleteFailedDialog && failedTracks.isNotEmpty()) {
         DeleteFailedDownloadsDialog(
-            failedCount = failedTracks.size,
+            title = stringResource(R.string.pm_playlist_remove_failed_title),
+            message = stringResource(
+                R.string.pm_playlist_remove_failed_message,
+                failedTracks.size
+            ),
+            confirmLabel = stringResource(R.string.pm_action_remove),
             onDismiss = { deleteFailedDialog = false },
             onConfirm = {
                 deleteFailedDialog = false
-                onDeleteFailed(failedTracks)
+                onRemoveTracks(failedTracks)
             }
         )
     }

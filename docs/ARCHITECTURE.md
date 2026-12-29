@@ -143,9 +143,11 @@ Both are WorkManager foreground workers so they survive leaving the screen:
   limit and unknown durations are kept. The filtered tracks/indices are passed to the existing
   queue functions, so no download rule or schema changes. Failed downloads are handled in bulk by
   `FailedDownloadsPanel` (downloads sheet and playlist detail). **Retry all** calls the same
-  `AudioDownloadWorker.enqueueBatch` path with every retryable failed row; **Delete all** uses
-  `MusicRepository.clearFailedDownloads`, which resets only `downloadState`/progress/error for rows
-  still in `DOWNLOAD_FAILED`, keeping the track rows and playlists untouched.
+  `AudioDownloadWorker.enqueueBatch` path with every retryable failed row. In the downloads sheet,
+  **Delete all** calls `MusicRepository.clearFailedDownloads`, which resets only
+  `downloadState`/progress/error for rows still in `DOWNLOAD_FAILED`; in a playlist, it removes the
+  failed songs from that playlist through the existing `onRemoveTracks` path. Either way the track
+  rows are kept in the library.
 - `LocalImportWorker` scans a SAF tree with `FolderScanner` and indexes audio documents in place.
   Nothing is copied: the document URI is stored in `mediaUri`, metadata and embedded artwork are
   read through `MediaMetadataRetriever.setDataSource(context, uri)`, and only the artwork thumbnail

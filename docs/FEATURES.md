@@ -105,9 +105,11 @@ the limit before **Download** is enabled.
 Failed downloads can be handled together instead of one song at a time. The downloads sheet and
 any playlist that contains failed tracks show a **failed downloads** panel with **Retry all** and
 **Delete all**. Retry queues every retryable failed song as one sequential batch, using the same
-folder rules (and playlist context when started from a playlist). Delete asks for confirmation and
-clears only the failure state; the songs remain in the library and playlists and can be downloaded
-again.
+folder rules (and playlist context when started from a playlist). In the downloads sheet, Delete
+asks for confirmation and clears only the failure state, so the failed entries leave the download
+list while the songs remain in the library and playlists; they can be downloaded again. On a
+playlist page, Delete asks for confirmation and removes all failed songs from that playlist; the
+songs themselves remain in the library and can be added again.
 
 Downloads run as foreground work and survive leaving the screen. A playlist or other batch is
 downloaded by one worker song after song, so Android is not asked to start dozens of foreground
