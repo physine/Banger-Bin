@@ -14,7 +14,7 @@ import org.schabi.newpipe.music.quality.PlaybackSource
 import org.schabi.newpipe.music.quality.SourcePriorityResolver
 
 data class ThemeConfig(
-    val presetId: String = "ocean",
+    val presetId: String = "emerald",
     val customSeed: Int? = null,
     /** 0 = follow system, 1 = light, 2 = dark. The music shell is dark-first. */
     val darkMode: Int = 2,
@@ -33,6 +33,7 @@ data class ThemePreset(
 
 object ThemePresets {
     val all = listOf(
+        ThemePreset("emerald", R.string.pm_preset_emerald, 0xFF1DB954.toInt(), 0xFF1DB954.toInt(), 0xFF4DD07B.toInt()),
         ThemePreset("aurora", R.string.pm_preset_aurora, 0xFF7C5CFF.toInt(), 0xFF7C5CFF.toInt(), 0xFF4DA3FF.toInt()),
         ThemePreset("sunset", R.string.pm_preset_sunset, 0xFFFF7A6B.toInt(), 0xFFFF7A6B.toInt(), 0xFFFFC857.toInt()),
         ThemePreset("forest", R.string.pm_preset_forest, 0xFF3DDC97.toInt(), 0xFF3DDC97.toInt(), 0xFF4DA3FF.toInt()),
@@ -137,7 +138,7 @@ class MusicPreferences(context: Context) {
         setSourceOverride("playlist:$playlistId", source)
 
     private fun readTheme(): ThemeConfig = ThemeConfig(
-        presetId = prefs.getString(KEY_PRESET, "ocean") ?: "ocean",
+        presetId = prefs.getString(KEY_PRESET, "emerald") ?: "emerald",
         customSeed = if (prefs.getBoolean(KEY_HAS_CUSTOM_SEED, false)) {
             prefs.getInt(KEY_CUSTOM_SEED, 0)
         } else {

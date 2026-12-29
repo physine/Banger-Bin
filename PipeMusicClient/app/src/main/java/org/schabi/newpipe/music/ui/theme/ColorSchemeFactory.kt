@@ -45,6 +45,51 @@ object ColorSchemeFactory {
 
     private fun Scheme.toColorScheme(dark: Boolean, amoled: Boolean): ColorScheme {
         val base = if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) {
+            // Spotify-like neutral dark surfaces. The theme preset still controls the accent
+            // colours; only the background/card tones are fixed so every preset keeps the same
+            // quiet black-and-charcoal shell.
+            val background = if (amoled) Color.Black else Color(0xFF121212)
+            val surfaceColor = if (amoled) Color.Black else Color(0xFF121212)
+            return base.copy(
+                primary = Color(primary),
+                onPrimary = Color(onPrimary),
+                primaryContainer = Color(primaryContainer),
+                onPrimaryContainer = Color(onPrimaryContainer),
+                secondary = Color(secondary),
+                onSecondary = Color(onSecondary),
+                secondaryContainer = Color(secondaryContainer),
+                onSecondaryContainer = Color(onSecondaryContainer),
+                tertiary = Color(tertiary),
+                onTertiary = Color(onTertiary),
+                tertiaryContainer = Color(tertiaryContainer),
+                onTertiaryContainer = Color(onTertiaryContainer),
+                error = Color(error),
+                onError = Color(onError),
+                errorContainer = Color(errorContainer),
+                onErrorContainer = Color(onErrorContainer),
+                background = background,
+                onBackground = Color(0xFFFAFAFA),
+                surface = surfaceColor,
+                onSurface = Color(0xFFFAFAFA),
+                surfaceVariant = Color(0xFF242424),
+                onSurfaceVariant = Color(0xFFB3B3B3),
+                outline = Color(0xFF7A7A7A),
+                outlineVariant = Color(0xFF2A2A2A),
+                scrim = Color(scrim),
+                inverseSurface = Color(inverseSurface),
+                inverseOnSurface = Color(inverseOnSurface),
+                inversePrimary = Color(inversePrimary),
+                surfaceTint = Color.Transparent,
+                surfaceBright = Color(0xFF2C2C2C),
+                surfaceDim = Color(0xFF0A0A0A),
+                surfaceContainerLowest = if (amoled) Color(0xFF050505) else Color(0xFF0A0A0A),
+                surfaceContainerLow = Color(0xFF181818),
+                surfaceContainer = Color(0xFF1E1E1E),
+                surfaceContainerHigh = Color(0xFF242424),
+                surfaceContainerHighest = Color(0xFF2C2C2C)
+            )
+        }
         val surfaceTone = Color(surface)
         val onSurfaceTone = Color(onSurface)
         val background = if (amoled && dark) Color.Black else Color(background)
