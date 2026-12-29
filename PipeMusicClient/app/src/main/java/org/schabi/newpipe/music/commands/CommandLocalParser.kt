@@ -45,6 +45,9 @@ class CommandLocalParser {
     fun excludesRepeats(raw: String): Boolean =
         extractExclusions(normalize(raw)).repeats
 
+    fun era(raw: String): String? =
+        extractEra(normalize(raw).lowercase(Locale.ROOT))
+
     private fun parseSleepTimer(lower: String, raw: String): CommandPlan? {
         if (!lower.contains("sleep")) {
             return null
@@ -330,6 +333,9 @@ class CommandLocalParser {
         val exclusions = extractExclusions(normalized)
         val cleaned = exclusions.cleaned
         val cleanedLower = cleaned.lowercase(Locale.ROOT)
+        val era = extractEra(cleanedLower)
+        val cleanedNoEra = removeEra(cleaned)
+        val cleanedLowerNoEra = cleanedNoEra.lowercase(Locale.ROOT)
         val requestedTags = canonicalTagsAnywhere(cleanedLower)
         val count = extractTrackCount(cleanedLower)
         val playlistName = extractPlaylistName(cleaned)
@@ -337,11 +343,11 @@ class CommandLocalParser {
         val artistTop = Regex(
             "(?i)^(?:create|make|build|generate)\\s+(?:a\\s+|an\\s+|me\\s+)?playlist\\s+" +
                 "(?:of\\s+|from\\s+|with\\s+|for\\s+)?(.+?)\\s+top\\s+songs?\\b"
-        ).find(cleaned)
+        ).find(cleanedNoEra)
             ?: Regex(
                 "(?i)^(?:create|make|build|generate)\\s+(?:a\\s+|an\\s+|me\\s+)?playlist\\s+" +
                     "(?:of\\s+|from\\s+|with\\s+|for\\s+)?top\\s+songs?\\s+(?:by|from)\\s+(.+)$"
-            ).find(cleaned)
+            ).find(cleanedNoEra)
         if (artistTop != null) {
             val artist = cleanArtistName(artistTop.groupValues[1])
             if (artist.isNotBlank()) {
@@ -356,6 +362,7 @@ class CommandLocalParser {
                         excludeVersionTags = exclusions.tags,
                         excludeRepeats = exclusions.repeats,
                         source = source,
+                        era = era,
                         rawCommand = raw
                     ),
                     raw,
@@ -364,20 +371,23 @@ class CommandLocalParser {
             }
         }
         val sort = when {
-            Regex("(?i)\\b(liked|favorite|favourite)s?\\b").containsMatchIn(cleanedLower) -> "LIKED"
+            Regex("(?i)\\b(liked|favorite|favourite)s?\\b")
+                .containsMatchIn(cleanedLowerNoEra) -> "LIKED"
             Regex("(?i)\\b(most played|top played|most listened|top songs|favorites?)\\b")
-                .containsMatchIn(cleanedLower) -> "TOP"
-            Regex("(?i)\\b(recently added|recent|newest)\\b").containsMatchIn(cleanedLower) -> "RECENT"
+                .containsMatchIn(cleanedLowerNoEra) -> "TOP"
+            Regex("(?i)\\b(recently added|recent|newest)\\b")
+                .containsMatchIn(cleanedLowerNoEra) -> "RECENT"
             else -> null
         }
-        val genre = genreInText(cleanedLower)
+        val genre = genreInText(cleanedLowerNoEra)
         val specialQuery = when {
-            Regex("(?i)\\bcurrent queue\\b|\\bplay queue\\b").containsMatchIn(cleanedLower) ->
-                "current queue"
-            Regex("(?i)\\bcurrent track\\b.*\\bradio\\b").containsMatchIn(cleanedLower) -> "radio"
+            Regex("(?i)\\bcurrent queue\\b|\\bplay queue\\b")
+                .containsMatchIn(cleanedLowerNoEra) -> "current queue"
+            Regex("(?i)\\bcurrent track\\b.*\\bradio\\b")
+                .containsMatchIn(cleanedLowerNoEra) -> "radio"
             else -> null
         }
-        if (sort == null && genre == null && specialQuery == null) {
+        if (sort == null && genre == null && specialQuery == null && era == null) {
             return null
         }
         return plan(
@@ -392,6 +402,7 @@ class CommandLocalParser {
                 excludeVersionTags = exclusions.tags,
                 excludeRepeats = exclusions.repeats,
                 source = source,
+                era = era,
                 rawCommand = raw
             ),
             raw,
@@ -677,6 +688,28 @@ class CommandLocalParser {
     private fun extractTrackCount(lower: String): Int? =
         Regex("(?i)\\b(\\d{1,3})\\s*(?:songs?|tracks?|tunes?)\\b").find(lower)
             ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 500)
+
+    private fun extractEra(lower: String): String? {
+        Regex("(?i)\\b((?:19|20)\\d0)s\\b(?!\\s*(?:songs?|tracks?|tunes?)\\b)")
+            .find(lower)?.let { return it.groupValues[1] + "s" }
+        Regex("(?i)\\b((?:19|20)\\d{2})\\b(?!\\s*(?:songs?|tracks?|tunes?)\\b)")
+            .find(lower)?.let { return it.groupValues[1] }
+        Regex("(?i)\\b(\\d0)s\\b").find(lower)?.let { return it.groupValues[1] + "s" }
+        return null
+    }
+
+    private fun removeEra(text: String): String = text
+        .replace(
+            Regex("(?i)\\b(?:19|20)\\d0s\\b(?!\\s*(?:songs?|tracks?|tunes?)\\b)"),
+            " "
+        )
+        .replace(
+            Regex("(?i)\\b(?:19|20)\\d{2}\\b(?!\\s*(?:songs?|tracks?|tunes?)\\b)"),
+            " "
+        )
+        .replace(Regex("(?i)\\b\\d0s\\b"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
     private fun extractPlaylistName(text: String): String? {
         val match = Regex(

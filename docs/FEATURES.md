@@ -301,6 +301,9 @@ speech button, recent commands, example chips and a settings gear.
   adds existing Track IDs (no duplicate AudioFiles). Playlist creation opens the playlist and shows
   an Undo snackbar action; MIX combines local library tracks with the cached discovery feed and
   honors duration, track count, mood/genre preference, excluded version tags and no-repeat.
+  CREATE_PLAYLIST accepts artist top songs, genre, year/decade (`2016`, `90s`, `2010s`), liked,
+  most-played, recently-added, current-queue and radio sources; year/decade filtering uses track
+  years from local metadata.
 - **Downloads and binning**: `download this` reuses the normal WorkManager/path-template pipeline;
   `download the flac` / lossless upgrade checks the library and searches Bandcamp for a matching
   lossless source. `bin this and download the flac` confirms, removes the track from the library,

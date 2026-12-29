@@ -43,6 +43,32 @@ class CommandLocalParserTest {
     }
 
     @Test
+    fun `create playlist from a year and genre`() {
+        val result = plan("create a playlist of 2016 hip hop")
+        assertEquals(CommandIntent.CREATE_PLAYLIST, result.intent)
+        assertEquals("2016", result.params.era)
+        assertEquals("Hip-Hop", result.params.genre)
+    }
+
+    @Test
+    fun `create artist top songs from a year`() {
+        val result = plan("create a playlist of Drake's top songs from 2016")
+        assertEquals(CommandIntent.CREATE_PLAYLIST, result.intent)
+        assertEquals("Drake", result.params.artist)
+        assertEquals("2016", result.params.era)
+        assertEquals("TOP", result.params.sort)
+    }
+
+    @Test
+    fun `decade playlist keeps an explicit name`() {
+        val result = plan("create a 90s hip hop playlist named Throwback 90s")
+        assertEquals(CommandIntent.CREATE_PLAYLIST, result.intent)
+        assertEquals("90s", result.params.era)
+        assertEquals("Hip-Hop", result.params.genre)
+        assertEquals("Throwback 90s", result.params.playlistName)
+    }
+
+    @Test
     fun `requested artist top songs version is kept`() {
         val result = plan("create a playlist of Drake's top songs only slowed")
         assertEquals(CommandIntent.CREATE_PLAYLIST, result.intent)

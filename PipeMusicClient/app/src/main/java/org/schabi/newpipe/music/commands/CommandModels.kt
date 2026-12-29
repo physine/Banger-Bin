@@ -63,7 +63,8 @@ data class CommandParams(
     val repeatMode: String? = null,
     val volumePercent: Int? = null,
     val lossless: Boolean = false,
-    val album: String? = null
+    val album: String? = null,
+    val era: String? = null
 )
 
 data class CommandPlan(
@@ -214,6 +215,7 @@ object CommandPlanJson {
         .put("volumePercent", params.volumePercent ?: JSONObject.NULL)
         .put("lossless", params.lossless)
         .put("album", params.album ?: JSONObject.NULL)
+        .put("era", params.era ?: JSONObject.NULL)
 
     private fun decodeParams(json: JSONObject, fallbackRawCommand: String): CommandParams {
         val raw = json.optString("rawCommand", "").trim()
@@ -238,7 +240,8 @@ object CommandPlanJson {
             repeatMode = nullableString(json, "repeatMode"),
             volumePercent = nullableInt(json, "volumePercent"),
             lossless = json.optBoolean("lossless", false),
-            album = nullableString(json, "album")
+            album = nullableString(json, "album"),
+            era = nullableString(json, "era")
         )
     }
 

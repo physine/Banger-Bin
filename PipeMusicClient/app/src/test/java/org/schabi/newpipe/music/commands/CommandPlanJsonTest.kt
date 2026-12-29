@@ -29,7 +29,8 @@ class CommandPlanJsonTest {
                 queueNext = true,
                 repeatMode = "ONE",
                 volumePercent = 40,
-                album = "Views"
+                album = "Views",
+                era = "2016"
             ),
             requiresConfirmation = true,
             confidence = 0.72f

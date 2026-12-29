@@ -244,6 +244,8 @@ class CommandEngine(
         val requested = DiscoveryVersionTags.normalize(params.versionTags)
         val excluded = expandTags(params.excludeVersionTags)
         val playlistName = params.playlistName
+        val era = params.era?.takeIf { it.isNotBlank() }
+            ?: localParser.era(params.rawCommand.ifBlank { params.query.orEmpty() })
         val hasArtistTop = !params.artist.isNullOrBlank()
         if (hasArtistTop) {
             val artistInput = cleanArtistName(params.artist.orEmpty())
@@ -251,6 +253,7 @@ class CommandEngine(
             val want = (params.trackCount.takeIf { it > 0 } ?: DEFAULT_ARTIST_TOP_COUNT)
                 .coerceIn(1, MAX_PLAYLIST_TRACKS)
             val local = artistLibraryTracks(artistInput, requested, excluded)
+                .filter { matchesEra(it.year, era) }
             val resolvedArtist = local.firstOrNull()?.let { artistOf(it) } ?: artistInput
             val prepared = ArrayList<PreparedTrack>()
             val keys = HashSet<String>()
@@ -269,7 +272,8 @@ class CommandEngine(
                         serviceId = serviceId,
                         requested = requested,
                         excluded = excluded,
-                        limit = want - prepared.size
+                        limit = want - prepared.size,
+                        era = era
                     )
                     external.forEach { song ->
                         val item = preparedFromSong(song)
@@ -295,7 +299,7 @@ class CommandEngine(
             )
         }
 
-        val sourceTracks: List<TrackEntity> = when {
+        val sourceTracksRaw: List<TrackEntity> = when {
             params.query.equals("current queue", ignoreCase = true) ->
                 MusicPlayerController.state.value.queue.filter { trackAllowed(it, requested, excluded) }
             params.query.equals("radio", ignoreCase = true) -> {
@@ -322,6 +326,11 @@ class CommandEngine(
                     )
             else -> emptyList()
         }
+        val sourceTracks = if (era == null) {
+            sourceTracksRaw
+        } else {
+            sourceTracksRaw.filter { matchesEra(it.year, era) }
+        }
         if (sourceTracks.isEmpty()) {
             return CommandPreparationOutcome.Failed(
                 "I couldn't find tracks for that playlist."
@@ -334,6 +343,8 @@ class CommandEngine(
             playlistName != null -> playlistName
             params.query.equals("current queue", ignoreCase = true) -> "Current Queue"
             params.query.equals("radio", ignoreCase = true) -> "Radio Mix"
+            era != null && params.genre != null -> "$era ${params.genre}"
+            era != null -> "$era Mix"
             params.genre != null -> "${params.genre} Mix"
             params.sort.equals("LIKED", ignoreCase = true) -> "Liked Songs"
             params.sort.equals("RECENT", ignoreCase = true) -> "Recently Added"
@@ -1185,7 +1196,8 @@ class CommandEngine(
         serviceId: Int,
         requested: Set<String>,
         excluded: Set<String>,
-        limit: Int
+        limit: Int,
+        era: String?
     ): List<CommandSong> {
         if (limit <= 0) {
             return emptyList()
@@ -1196,7 +1208,13 @@ class CommandEngine(
             .takeIf { it.isNotBlank() }
             ?.let { " $it" }
             .orEmpty()
-        val queries = listOf("$artist top songs$tagSuffix", "$artist$tagSuffix")
+        val eraSuffix = era?.takeIf { it.isNotBlank() }
+            ?.let { " $it" }
+            .orEmpty()
+        val queries = listOf(
+            "$artist top songs$tagSuffix$eraSuffix",
+            "$artist$tagSuffix$eraSuffix"
+        )
         for (query in queries) {
             if (out.size >= limit) {
                 break
@@ -1584,6 +1602,26 @@ class CommandEngine(
         return query.isNullOrBlank() && params.artist.isNullOrBlank() &&
             params.title.isNullOrBlank() && params.genre.isNullOrBlank() &&
             params.playlistName.isNullOrBlank()
+    }
+
+    private fun matchesEra(year: Int?, era: String?): Boolean {
+        if (era.isNullOrBlank()) {
+            return true
+        }
+        if (year == null || year <= 0) {
+            return false
+        }
+        val clean = era.trim().lowercase(Locale.ROOT)
+        if (clean.endsWith("s")) {
+            val digits = clean.dropLast(1).toIntOrNull() ?: return false
+            val start = if (digits < 100) {
+                if (digits >= 30) 1900 + digits else 2000 + digits
+            } else {
+                digits
+            }
+            return year in start..(start + 9)
+        }
+        return year == clean.toIntOrNull()
     }
 
     private fun albumNameFromQuery(query: String?): String? {
