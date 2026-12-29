@@ -166,7 +166,10 @@ row as JSON; only the existing DeepSeek key is used, and the planner respects th
 cap and reports its usage.
 
 `CommandViewModel` parses/prepares/executes on a cancelable coroutine, shows progress while
-searching/resolving, and holds a preview for destructive or large actions. `CommandEngine` maps
+searching/resolving, and holds a preview for destructive or large actions. It also holds a
+`Choose` state backed by `CommandCandidateChooser`: when local/extractor candidates share a
+normalized title but have different artists, 2–3 options are offered and external candidates are
+not inserted into Room until the user selects one. `CommandEngine` maps
 plans to existing repositories and player controller calls: local matching checks version tags
 before Room matches, extractor searches resolve external ideas, playlist/mix preparation builds
 deduplicated `PreparedTrack` lists (remote candidates become Room tracks only on Confirm), and

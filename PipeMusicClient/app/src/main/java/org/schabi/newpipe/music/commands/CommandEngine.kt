@@ -838,14 +838,21 @@ class CommandEngine(
             return CommandOutcome("Playing \"${current.title}\".")
         }
         onProgress("Finding ${targetLabel(params)}…")
-        val tracks = resolvePlaybackTracks(plan, onProgress)
-        if (tracks.isEmpty()) {
-            val query = searchQueryFor(plan)
+        val candidates = resolvePlaybackCandidates(plan, onProgress)
+        if (candidates.isEmpty()) {
+            return missingPlaybackOutcome(plan)
+        }
+        val choiceGroup = ambiguousChoices(candidates)
+        if (choiceGroup != null) {
             return CommandOutcome(
-                message = "I couldn't find \"${targetLabel(params)}\". Try searching for it.",
-                openSearchQuery = query.ifBlank { null },
-                openSearchServiceId = params.source?.let { serviceIdForSource(it) }
+                message = "Several songs match \"${targetLabel(params)}\".",
+                choices = choiceGroup.map { it.toChoice() },
+                choicePrompt = "Which one should I play?"
             )
+        }
+        val tracks = materializeCandidates(candidates)
+        if (tracks.isEmpty()) {
+            return missingPlaybackOutcome(plan)
         }
         MusicPlayerController.playQueue(context, tracks, 0)
         if (params.shuffle) {
@@ -860,26 +867,56 @@ class CommandEngine(
         return CommandOutcome(message)
     }
 
+    private fun missingPlaybackOutcome(plan: CommandPlan): CommandOutcome {
+        val query = searchQueryFor(plan)
+        return CommandOutcome(
+            message = "I couldn't find \"${targetLabel(plan.params)}\". Try searching for it.",
+            openSearchQuery = query.ifBlank { null },
+            openSearchServiceId = plan.params.source?.let { serviceIdForSource(it) }
+        )
+    }
+
     private suspend fun executeQueue(
         plan: CommandPlan,
         onProgress: (String) -> Unit
     ): CommandOutcome {
         val params = plan.params
-        val tracks: List<TrackEntity> = if (params.playlistName != null) {
+        if (params.playlistName != null) {
             val playlist = findPlaylistByName(params.playlistName)
                 ?: return CommandOutcome("I couldn't find the playlist \"${params.playlistName}\".")
-            playlistDao.getTracks(playlist.id)
-        } else {
-            val current = currentTrack()
-            if (isCurrentOnly(params) && current != null) {
-                listOf(current)
-            } else {
-                resolvePlaybackTracks(plan, onProgress)
+            val playlistTracks = playlistDao.getTracks(playlist.id)
+            if (playlistTracks.isEmpty()) {
+                return CommandOutcome("That playlist is empty.")
             }
+            return addQueueOutcome(playlistTracks, params)
         }
+        val current = currentTrack()
+        if (isCurrentOnly(params) && current != null) {
+            return addQueueOutcome(listOf(current), params)
+        }
+        val candidates = resolvePlaybackCandidates(plan, onProgress)
+        if (candidates.isEmpty()) {
+            return CommandOutcome("I couldn't find anything to queue.")
+        }
+        val choiceGroup = ambiguousChoices(candidates)
+        if (choiceGroup != null) {
+            return CommandOutcome(
+                message = "Several songs match \"${targetLabel(params)}\".",
+                choices = choiceGroup.map { it.toChoice() },
+                choicePrompt = "Which one should I queue?"
+            )
+        }
+        val tracks = materializeCandidates(candidates)
         if (tracks.isEmpty()) {
             return CommandOutcome("I couldn't find anything to queue.")
         }
+        return addQueueOutcome(tracks, params)
+    }
+
+    private fun addQueueOutcome(
+        tracks: List<TrackEntity>,
+        params: CommandParams
+    ): CommandOutcome {
         MusicPlayerController.addToQueue(context, tracks, playNext = params.queueNext)
         val first = tracks.first()
         return CommandOutcome(
@@ -889,6 +926,24 @@ class CommandEngine(
                 "Added ${tracks.size} track${if (tracks.size == 1) "" else "s"} to the queue."
             }
         )
+    }
+
+    /**
+     * Executes the option chosen in the 2–3 candidate sheet. External candidates are only inserted
+     * into Room here, so opening the chooser never materializes unused search results.
+     */
+    suspend fun executeChoice(plan: CommandPlan, choice: CommandChoice): CommandOutcome {
+        val track = choice.localTrackId?.let { repository.getTrack(it) }
+            ?: choice.song?.let { ensureSong(it) }
+            ?: return CommandOutcome("I couldn't load that choice.")
+        if (plan.intent == CommandIntent.QUEUE) {
+            return addQueueOutcome(listOf(track), plan.params)
+        }
+        MusicPlayerController.playQueue(context, listOf(track), 0)
+        if (plan.params.shuffle) {
+            ensureShuffle()
+        }
+        return CommandOutcome("Playing \"${track.title}\" by \"${track.artist}\".")
     }
 
     private suspend fun executeRadio(
@@ -927,10 +982,44 @@ class CommandEngine(
         return CommandOutcome("Radio started from \"${seed.title}\" (${tracks.size} tracks).")
     }
 
-    private suspend fun resolvePlaybackTracks(
+    private data class PlaybackCandidate(
+        val track: TrackEntity? = null,
+        val song: CommandSong? = null,
+        val title: String,
+        val artist: String,
+        val durationMs: Long,
+        val thumbnailUrl: String?
+    ) {
+        fun toChoice() = CommandChoice(
+            localTrackId = track?.id,
+            song = song,
+            title = title,
+            artist = artist,
+            durationMs = durationMs,
+            thumbnailUrl = thumbnailUrl
+        )
+    }
+
+    private fun TrackEntity.toPlaybackCandidate() = PlaybackCandidate(
+        track = this,
+        title = title,
+        artist = artistOf(this),
+        durationMs = durationMs,
+        thumbnailUrl = thumbnailUrl ?: artworkUri
+    )
+
+    private fun CommandSong.toPlaybackCandidate() = PlaybackCandidate(
+        song = this,
+        title = title,
+        artist = artist,
+        durationMs = durationMs,
+        thumbnailUrl = thumbnailUrl
+    )
+
+    private suspend fun resolvePlaybackCandidates(
         plan: CommandPlan,
         onProgress: (String) -> Unit
-    ): List<TrackEntity> {
+    ): List<PlaybackCandidate> {
         val params = plan.params
         val requested = DiscoveryVersionTags.normalize(params.versionTags)
         val excluded = expandTags(params.excludeVersionTags)
@@ -943,24 +1032,41 @@ class CommandEngine(
             val genreTracks = genreLibraryTracks(params.genre, requested, excluded)
             if (genreTracks.isNotEmpty()) {
                 return genreTracks.take(MAX_PLAY_QUEUE_TRACKS)
+                    .map { it.toPlaybackCandidate() }
             }
         }
         val local = findLibraryMatches(plan)
         if (local.isNotEmpty()) {
-            return local.take(MAX_PLAY_QUEUE_TRACKS)
+            return local.take(MAX_PLAY_QUEUE_TRACKS).map { it.toPlaybackCandidate() }
         }
         if (serviceIdForSource(params.source) == null) {
             return emptyList()
         }
         onProgress("Searching for ${targetLabel(params)}…")
         val songs = searchPlayCandidates(plan, onProgress)
-        if (songs.isEmpty()) {
-            return emptyList()
+        return songs.take(MAX_EXTERNAL_PLAY_TRACKS).map { it.toPlaybackCandidate() }
+    }
+
+    private fun ambiguousChoices(candidates: List<PlaybackCandidate>): List<PlaybackCandidate>? =
+        CommandCandidateChooser.ambiguousGroup(
+            candidates = candidates,
+            title = { it.title },
+            artist = { it.artist }
+        )
+
+    private suspend fun materializeCandidates(
+        candidates: List<PlaybackCandidate>
+    ): List<TrackEntity> {
+        val result = ArrayList<TrackEntity>()
+        val seen = HashSet<Long>()
+        candidates.forEach { candidate ->
+            val track = candidate.track ?: candidate.song?.let { ensureSong(it) }
+                ?: return@forEach
+            if (seen.add(track.id)) {
+                result += track
+            }
         }
-        val tracks = songs.take(MAX_EXTERNAL_PLAY_TRACKS).mapNotNull { song ->
-            ensureSong(song)
-        }.distinctBy { it.id }
-        return tracks
+        return result
     }
 
     private suspend fun searchPlayCandidates(
@@ -997,7 +1103,10 @@ class CommandEngine(
         serviceId: Int
     ): List<CommandSong> {
         val params = plan.params
-        val freeTextQuery = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
+        val titleHint = params.title?.takeIf { it.isNotBlank() }
+        val freeTextQuery = params.query?.takeIf {
+            it.isNotBlank() && !isCurrentOnly(params) && titleHint == null
+        }
         return items.mapNotNull { item ->
             val tags = DiscoveryVersionTags.extract(item.name)
             if (!tagsAllowed(tags, requested, excluded)) {
@@ -1007,6 +1116,21 @@ class CommandEngine(
             val uploader = item.uploaderName.orEmpty()
             val durationSec = item.duration.takeIf { it > 0 }
             val score = when {
+                titleHint != null -> {
+                    if (!params.artist.isNullOrBlank() &&
+                        !DiscoveryMatch.artistCompatible(params.artist, uploader, title)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    DiscoveryMatch.score(
+                        candidateTitle = titleHint,
+                        candidateArtist = params.artist.orEmpty(),
+                        candidateDurationSec = null,
+                        resultTitle = title,
+                        resultArtist = uploader,
+                        resultDurationSec = durationSec
+                    )
+                }
                 freeTextQuery != null -> {
                     val titleScore = DiscoveryMatch.titleSimilarity(freeTextQuery, title)
                     val artistScore = DiscoveryMatch.artistSimilarity(
@@ -1019,21 +1143,6 @@ class CommandEngine(
                     }
                     val durationScore = DiscoveryMatch.durationScore(null, durationSec)
                     0.6 * titleScore + 0.3 * artistScore + 0.1 * durationScore
-                }
-                !params.title.isNullOrBlank() -> {
-                    if (!params.artist.isNullOrBlank() &&
-                        !DiscoveryMatch.artistCompatible(params.artist, uploader, title)
-                    ) {
-                        return@mapNotNull null
-                    }
-                    DiscoveryMatch.score(
-                        candidateTitle = params.title,
-                        candidateArtist = params.artist.orEmpty(),
-                        candidateDurationSec = null,
-                        resultTitle = title,
-                        resultArtist = uploader,
-                        resultDurationSec = durationSec
-                    )
                 }
                 !params.artist.isNullOrBlank() ->
                     DiscoveryMatch.artistSimilarity(params.artist, uploader, title)
@@ -1522,6 +1631,11 @@ class CommandEngine(
         val query = params.query?.takeIf { it.isNotBlank() && !isCurrentOnly(params) }
         val artistParam = params.artist?.takeIf { it.isNotBlank() }
         val titleParam = params.title?.takeIf { it.isNotBlank() }
+        if (artistParam != null && titleParam != null &&
+            !DiscoveryMatch.artistCompatible(artistParam, artist, track.title)
+        ) {
+            return 0.0
+        }
         val scores = ArrayList<Double>(3)
         if (query != null) {
             val combined = "$artist ${track.title}"

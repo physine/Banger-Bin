@@ -98,6 +98,7 @@ fun CommandSheet(
     onClearHistory: () -> Unit,
     onSubmit: (String, CommandTranscriptSource) -> Unit,
     onConfirm: () -> Unit,
+    onChoose: (Int) -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -119,6 +120,7 @@ fun CommandSheet(
             onClearHistory = onClearHistory,
             onSubmit = onSubmit,
             onConfirm = onConfirm,
+            onChoose = onChoose,
             onCancel = onCancel
         )
     }
@@ -138,6 +140,7 @@ private fun CommandSheetContent(
     onClearHistory: () -> Unit,
     onSubmit: (String, CommandTranscriptSource) -> Unit,
     onConfirm: () -> Unit,
+    onChoose: (Int) -> Unit,
     onCancel: () -> Unit
 ) {
     val context = LocalContext.current
@@ -326,6 +329,61 @@ private fun CommandSheetContent(
                 }
             }
 
+            is CommandUiState.Choose -> {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = state.prompt,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                state.choices.forEachIndexed { index, choice ->
+                    Surface(
+                        color = colors.surfaceContainerHigh,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clickable { onChoose(index) }
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = choice.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = choice.artist.ifBlank {
+                                        stringResource(R.string.pm_unknown_artist)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (choice.durationMs > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = formatChoiceDuration(choice.durationMs),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.pm_command_cancel))
+                }
+            }
+
             else -> {
                 var errorMessage: String? = null
                 if (state is CommandUiState.Error) {
@@ -486,6 +544,13 @@ private fun CommandSheetContent(
             }
         }
     }
+}
+
+private fun formatChoiceDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1000).coerceAtLeast(0)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d".format(minutes, seconds)
 }
 
 @Composable

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.music.MusicGraph
+import org.schabi.newpipe.music.commands.CommandChoice
 import org.schabi.newpipe.music.commands.CommandIntent
 import org.schabi.newpipe.music.commands.CommandLibraryFilter
 import org.schabi.newpipe.music.commands.CommandOutcome
@@ -39,6 +40,10 @@ sealed interface CommandUiState {
         val rawText: String,
         val transcriptSource: CommandTranscriptSource,
         val historyId: Long
+    ) : CommandUiState
+    data class Choose(
+        val prompt: String,
+        val choices: List<CommandChoice>
     ) : CommandUiState
 }
 
@@ -93,7 +98,15 @@ class CommandViewModel : ViewModel() {
 
     private var commandJob: Job? = null
     private var pending: CommandUiState.Preview? = null
+    private var pendingChoice: PendingChoice? = null
     private var lastUndo: (suspend () -> Unit)? = null
+
+    private data class PendingChoice(
+        val plan: CommandPlan,
+        val historyId: Long,
+        val prompt: String,
+        val choices: List<CommandChoice>
+    )
 
     fun submit(rawText: String, transcriptSource: CommandTranscriptSource) {
         val text = rawText.trim()
@@ -154,8 +167,12 @@ class CommandViewModel : ViewModel() {
                                 }
                             }
                             ensureActive()
-                            engine.markExecuted(historyId)
-                            handleOutcome(plan, result)
+                            if (result.choices.isNotEmpty()) {
+                                showChoices(plan, historyId, result)
+                            } else {
+                                engine.markExecuted(historyId)
+                                handleOutcome(plan, result)
+                            }
                         }
                     }
                 }
@@ -184,8 +201,12 @@ class CommandViewModel : ViewModel() {
                     }
                 }
                 ensureActive()
-                engine.markExecuted(preview.historyId)
-                handleOutcome(preview.plan, result)
+                if (result.choices.isNotEmpty()) {
+                    showChoices(preview.plan, preview.historyId, result)
+                } else {
+                    engine.markExecuted(preview.historyId)
+                    handleOutcome(preview.plan, result)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -196,16 +217,58 @@ class CommandViewModel : ViewModel() {
         }
     }
 
+    fun choose(index: Int) {
+        val choiceContext = pendingChoice ?: return
+        val choice = choiceContext.choices.getOrNull(index) ?: return
+        if (_state.value is CommandUiState.Working) {
+            return
+        }
+        pendingChoice = null
+        _state.value = CommandUiState.Working("Loading choice…")
+        commandJob = viewModelScope.launch {
+            try {
+                val result = engine.executeChoice(choiceContext.plan, choice)
+                ensureActive()
+                engine.markExecuted(choiceContext.historyId)
+                handleOutcome(choiceContext.plan, result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = CommandUiState.Error(
+                    "That choice failed (${error.javaClass.simpleName})."
+                )
+            }
+        }
+    }
+
     fun cancel() {
         commandJob?.cancel()
         pending = null
+        pendingChoice = null
         _state.value = CommandUiState.Idle
     }
 
     fun reset() {
         commandJob?.cancel()
         pending = null
+        pendingChoice = null
         _state.value = CommandUiState.Idle
+    }
+
+    private fun showChoices(
+        plan: CommandPlan,
+        historyId: Long,
+        outcome: CommandOutcome
+    ) {
+        val context = PendingChoice(
+            plan = plan,
+            historyId = historyId,
+            prompt = outcome.choicePrompt ?: "Which one did you mean?",
+            choices = outcome.choices.take(3)
+        )
+        pendingChoice = context
+        pending = null
+        _state.value = CommandUiState.Choose(context.prompt, context.choices)
     }
 
     fun undoLast() {

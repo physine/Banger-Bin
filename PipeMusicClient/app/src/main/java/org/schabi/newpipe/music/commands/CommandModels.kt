@@ -132,6 +132,16 @@ sealed class CommandLibraryFilter(val label: String) {
     )
 }
 
+/** One option shown when a command resolves to multiple plausible songs. */
+data class CommandChoice(
+    val localTrackId: Long? = null,
+    val song: CommandSong? = null,
+    val title: String,
+    val artist: String,
+    val durationMs: Long = 0L,
+    val thumbnailUrl: String? = null
+)
+
 /** Result of executing a plan. Playlist ids let the UI open the result; undo is a real action. */
 data class CommandOutcome(
     val message: String,
@@ -140,7 +150,9 @@ data class CommandOutcome(
     val undo: (suspend () -> Unit)? = null,
     val openSearchQuery: String? = null,
     val openSearchServiceId: Int? = null,
-    val libraryFilter: CommandLibraryFilter? = null
+    val libraryFilter: CommandLibraryFilter? = null,
+    val choices: List<CommandChoice> = emptyList(),
+    val choicePrompt: String? = null
 )
 
 /** JSON for the plan schema (also used for CommandHistory.planJson). */

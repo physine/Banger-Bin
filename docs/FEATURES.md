@@ -293,6 +293,9 @@ speech button, recent commands, example chips and a settings gear.
 - **Resolution**: Room is searched with normalized/fuzzy title, artist and version tags; the
   search then falls back to the selected extractor source. Requested version tags must match
   exactly, excluded tags are never added, and untagged variants are not silently accepted.
+  When 2–3 candidates share a normalized title but belong to different artists, the sheet shows a
+  short choice list before playing or queueing; external choices are inserted into Room only after
+  selection. Other queries queue the ranked matches.
 - **Playlists and mixes**: remote candidates become normal Track rows only on Confirm; membership
   adds existing Track IDs (no duplicate AudioFiles). Playlist creation opens the playlist and shows
   an Undo snackbar action; MIX combines local library tracks with the cached discovery feed and

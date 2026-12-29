@@ -1465,6 +1465,7 @@ fun MusicApp(
             onClearHistory = commandViewModel::clearHistory,
             onSubmit = commandViewModel::submit,
             onConfirm = commandViewModel::confirm,
+            onChoose = commandViewModel::choose,
             onCancel = commandViewModel::cancel,
             onDismiss = {
                 showCommandSheet = false
