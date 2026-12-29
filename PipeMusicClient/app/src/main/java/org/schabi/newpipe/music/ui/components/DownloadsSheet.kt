@@ -27,6 +27,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,9 +56,12 @@ fun DownloadsSheet(
     onDismiss: () -> Unit,
     onCancel: (TrackEntity) -> Unit,
     onRetry: (TrackEntity) -> Unit,
+    onRetryFailed: (List<TrackEntity>) -> Unit,
+    onDeleteFailed: (List<TrackEntity>) -> Unit,
     onPlay: (TrackEntity) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var confirmDeleteFailed by remember { mutableStateOf(false) }
     val entries = tracks
         .filter { it.downloadState != DOWNLOAD_NONE }
         .sortedWith(
@@ -73,6 +80,7 @@ fun DownloadsSheet(
         it.downloadState == DOWNLOADING || it.downloadState == DOWNLOAD_QUEUED
     }
     val completed = entries.count { it.downloadState == DOWNLOAD_COMPLETED }
+    val failedTracks = entries.filter { it.downloadState == DOWNLOAD_FAILED }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -95,6 +103,14 @@ fun DownloadsSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (failedTracks.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                FailedDownloadsPanel(
+                    failedCount = failedTracks.size,
+                    onRetry = { onRetryFailed(failedTracks) },
+                    onDelete = { confirmDeleteFailed = true }
+                )
+            }
             Spacer(Modifier.height(12.dp))
             if (entries.isEmpty()) {
                 EmptyState(
@@ -118,6 +134,17 @@ fun DownloadsSheet(
                 }
             }
         }
+    }
+
+    if (confirmDeleteFailed && failedTracks.isNotEmpty()) {
+        DeleteFailedDownloadsDialog(
+            failedCount = failedTracks.size,
+            onDismiss = { confirmDeleteFailed = false },
+            onConfirm = {
+                confirmDeleteFailed = false
+                onDeleteFailed(failedTracks)
+            }
+        )
     }
 }
 

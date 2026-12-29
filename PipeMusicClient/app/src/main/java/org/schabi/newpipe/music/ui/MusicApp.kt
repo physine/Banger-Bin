@@ -305,6 +305,21 @@ fun MusicApp(
         }
     }
 
+    /** Requeues every retryable failed track as one sequential batch. */
+    fun retryFailedDownloads(
+        failed: List<TrackEntity>,
+        playlistId: Long? = null,
+        playlistName: String? = null
+    ) {
+        val retryable = failed.filter { track ->
+            track.remoteUrl != null && !MusicGraph.repository.hasLocalSource(track)
+        }
+        if (retryable.isEmpty()) {
+            return
+        }
+        requestDownload(PendingDownload.PlaylistBatch(retryable, playlistId, playlistName))
+    }
+
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -465,6 +480,12 @@ fun MusicApp(
                                             playlist?.name
                                         )
                                     )
+                                },
+                                onRetryFailed = { failed ->
+                                    retryFailedDownloads(failed, detailId, playlist?.name)
+                                },
+                                onDeleteFailed = { failed ->
+                                    viewModel.clearFailedDownloads(failed)
                                 },
                                 folderRule = detailId?.let { id ->
                                     downloadRules[DownloadRuleKeys.playlist(id)]
@@ -1013,6 +1034,8 @@ fun MusicApp(
             onRetry = { track ->
                 requestDownload(PendingDownload.SingleTrack(track))
             },
+            onRetryFailed = { failed -> retryFailedDownloads(failed) },
+            onDeleteFailed = { failed -> viewModel.clearFailedDownloads(failed) },
             onPlay = { track ->
                 viewModel.playTracks(context, listOf(track))
                 showDownloadsSheet = false

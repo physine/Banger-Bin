@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
+import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
 import org.schabi.newpipe.music.data.db.LocalFolderEntity
 import org.schabi.newpipe.music.data.db.MusicDatabase
@@ -425,6 +426,25 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
                     mimeType = null,
                     bitrateBps = 0,
                     artworkUri = track.thumbnailUrl,
+                    downloadState = DOWNLOAD_NONE,
+                    downloadProgress = 0,
+                    downloadError = null
+                )
+            )
+        }
+    }
+
+    /**
+     * Clears only the failure state of the picked downloads. The rows stay in the library and
+     * playlists so they can be downloaded again; there is no downloaded file to remove.
+     */
+    suspend fun clearFailedDownloads(ids: List<Long>) {
+        if (ids.isEmpty()) {
+            return
+        }
+        getTracks(ids).filter { it.downloadState == DOWNLOAD_FAILED }.forEach { track ->
+            trackDao.update(
+                track.copy(
                     downloadState = DOWNLOAD_NONE,
                     downloadProgress = 0,
                     downloadError = null

@@ -97,6 +97,8 @@ same source tree and install as a separate app (`.debug` application ID).
   instead of starting playback; the separate play and shuffle icons still start it directly.
 - Before a playlist batch is queued, a slider from zero (no limit) to the longest song lets you
   skip long songs that would take too much space.
+- Failed downloads can be retried together as one batch or cleared together from the download
+  list; the songs stay in your library and playlists.
 - Audio pauses when another app takes audio focus and resumes after transient interruptions.
 - Download audio where the source exposes a downloadable audio stream. Files are staged and then
   placed into the app library using the configured folder template, or into a folder you pick.

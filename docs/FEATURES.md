@@ -102,6 +102,13 @@ maximum song-length slider from zero (No limit) to the longest selected song. So
 chosen limit are skipped so large files do not enter the batch; the dialog shows how many songs fit
 the limit before **Download** is enabled.
 
+Failed downloads can be handled together instead of one song at a time. The downloads sheet and
+any playlist that contains failed tracks show a **failed downloads** panel with **Retry all** and
+**Delete all**. Retry queues every retryable failed song as one sequential batch, using the same
+folder rules (and playlist context when started from a playlist). Delete asks for confirmation and
+clears only the failure state; the songs remain in the library and playlists and can be downloaded
+again.
+
 Downloads run as foreground work and survive leaving the screen. A playlist or other batch is
 downloaded by one worker song after song, so Android is not asked to start dozens of foreground
 workers at once; cancelling one song skips just that song. Progress, cancel and retry are shown in

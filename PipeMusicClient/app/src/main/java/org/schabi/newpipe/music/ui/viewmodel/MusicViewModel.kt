@@ -1039,6 +1039,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Clears failure states without deleting the songs; they stay in the library and playlists. */
+    fun clearFailedDownloads(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) {
+            return
+        }
+        scope.launch {
+            repository.clearFailedDownloads(tracks.map { it.id })
+        }
+    }
+
     fun saveLogin(
         service: MusicAccountService,
         cookies: String?,
