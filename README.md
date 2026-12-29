@@ -72,6 +72,14 @@ English is the primary language of this repository. A Chinese companion document
   monthly token cap. It cleans titles and uploader noise, extracts primary/featured artists and
   canonical whitelist genres, puts mix descriptors into version tags, caches every paid result by
   input hash and respects manual edits. Only text is sent; audio never leaves the phone.
+- Home **Discover**: Daily Mixes, Because You Played and Fresh for You built from local play
+  history plus offline Room mixes and optional extractor, Deezer, Last.fm and DeepSeek ideas.
+  **Bin it** uses the normal download/path-template pipeline, while a fuzzy
+  title/artist/duration and version-tag guard shows **In Bin**, **Add to playlist** and
+  **Upgrade quality** instead of duplicating owned songs. A daily WorkManager refresh prefers
+  Wi-Fi and charging, stale caches refresh when the app opens, and offline refreshes keep cached
+  picks and local mixes. Last.fm suggestions are optional and use a key saved on the
+  Metadata enrichment screen; no server, social features or audio upload are involved.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,

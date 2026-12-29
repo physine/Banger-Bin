@@ -579,4 +579,35 @@
     <string name="pm_deepseek_pending_zero">No songs are waiting.</string>
     <string name="pm_deepseek_section_limits">Model and limits</string>
     <string name="pm_deepseek_ready_hint">Add a key and enable enrichment to start.</string>
+
+    <!-- Discovery engine -->
+    <string name="pm_discover_title">Discover</string>
+    <string name="pm_discover_refresh">Refresh discovery</string>
+    <string name="pm_discover_offline">Offline · showing cached fresh picks and your local mixes.</string>
+    <string name="pm_discover_daily_mixes">Daily Mixes</string>
+    <string name="pm_discover_because_fallback">Because you played</string>
+    <string name="pm_discover_fresh">Fresh for You</string>
+    <string name="pm_discover_bin_it">Bin it</string>
+    <string name="pm_discover_in_bin">In Bin</string>
+    <string name="pm_discover_variant">Variant</string>
+    <string name="pm_discover_skip">Skip</string>
+    <string name="pm_discover_hide_artist">Hide artist</string>
+    <string name="pm_discover_open_source">Open source</string>
+    <string name="pm_discover_add_playlist">Add to playlist</string>
+    <string name="pm_discover_upgrade">Upgrade quality</string>
+    <string name="pm_discover_more">More options</string>
+    <string name="pm_discover_empty_daily">Play a few songs to build your Daily Mixes.</string>
+    <string name="pm_discover_empty_because">Play a track and we’ll build a row around it.</string>
+    <string name="pm_discover_empty_fresh">Hit refresh when you’re online to find fresh picks.</string>
+    <string name="pm_discover_empty_fresh_loading">Looking for fresh picks…</string>
+    <string name="pm_discover_lastfm_title">Discovery sources</string>
+    <string name="pm_discover_lastfm_sub">Last.fm adds similar-track ideas when a free API key is saved. Deezer, extractor sources and DeepSeek plans work without it.</string>
+    <string name="pm_discover_lastfm_key_saved">Last.fm API key saved</string>
+    <string name="pm_discover_lastfm_key_missing">No Last.fm API key saved</string>
+    <string name="pm_discover_lastfm_api_key">Last.fm API key (optional)</string>
+    <string name="pm_discover_lastfm_save">Save Last.fm key</string>
+    <string name="pm_discover_lastfm_clear">Remove key</string>
+    <string name="pm_discover_lastfm_hint">Encrypted with the device keystore. Last.fm suggestions are static metadata only.</string>
+    <string name="pm_discover_lastfm_needed">Enter a Last.fm API key first.</string>
+    <string name="pm_discover_lastfm_save_error">Could not save the Last.fm key.</string>
 </resources>

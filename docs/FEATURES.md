@@ -222,6 +222,50 @@ written:
   network/charging constraints. Offline, disabled or cap-reached runs leave raw metadata and
   pending flags untouched.
 
+## Discovery
+
+Home has a **Discover** block below the quick-access tiles, with a refresh icon and three rows:
+
+- **Daily Mixes** — 3–5 local mixes built from canonical genre affinity, artist affinity, plays and
+  forgotten favorites (played before, high play count, not heard for 60+ days). Tapping a mix plays
+  its queue.
+- **Because you played …** — similar local tracks from the same artists/genres as the current or
+  last played song. Tapping plays the track; owned cards offer Add to playlist and Upgrade quality
+  in their overflow.
+- **Fresh for You** — external ideas with a source badge and reason chip. Tap to play; **Bin it**
+  downloads through the existing search/download/path-template pipeline. Cards also offer Skip,
+  Hide artist and Open source; owned cards show **In Bin** and Add to playlist / Upgrade quality.
+
+Sources are intentionally limited and never create a second downloader:
+
+- `LocalDiscoveryProvider` uses only offline Room queries (Daily Mixes, Because You Played,
+  Forgotten Gems, Radio Seed).
+- `ExtractorDiscoveryProvider` uses YouTube related/search, SoundCloud related/chart, and Bandcamp
+  tag/search through the existing extractor repositories.
+- `FreeMetadataDiscoveryProvider` uses Deezer's public search/related/chart API and, when a free
+  Last.fm API key is saved on Profile → Metadata enrichment (encrypted with the device keystore),
+  Last.fm `track.getSimilar`, `artist.getSimilar` and `tag.getTopTracks`. Responses are cached for
+  12 hours and requests are paced; a missing key simply disables Last.fm.
+- `DeepSeekQueryPlanner` is used only when a DeepSeek key is configured and the monthly token cap
+  has room. It turns a listening/mood prompt into a strict
+  `{queries, genres, era?, excludeVersionTags}` plan, never returns URLs or track ids, caches plans
+  by input hash and adds its reported usage to the same monthly token counter as enrichment. No
+  audio is sent.
+
+Before an external idea is shown, `DiscoveryResolver` resolves it through the extractor, scores the
+title/artist fuzzy match, insists on compatible duration (±5s where both are known) and version
+tags, then checks Room. Exact URL matches and same-version/same-duration library matches are
+**OWNED**; same-title/artist entries with different version tags are **VARIANT** and never
+auto-merged; a unique match is **UNIQUE**. Version tags are parsed conservatively (for example
+"Live Forever" is not treated as a Live version). Skip is session-temporary; Hide artist persists.
+
+The Discover snapshot and provider/DeepSeek caches are private JSON files under
+`files/discovery/` (so the Room schema remains v5). `DiscoveryRefreshWorker` runs daily on Wi-Fi
+and charging; the app also refreshes an empty/stale cache at startup, and the refresh icon
+refreshes on demand. Offline refreshes rebuild local mixes and keep the cached Fresh row; an empty
+cache shows a hint instead of crashing. No P2P, social feed, server backend, scrobbling UI, new
+bottom tab or separate Discovery page was added.
+
 ## Storage and backup
 
 In-place local library files are never copied: the library stores document URIs and small cached

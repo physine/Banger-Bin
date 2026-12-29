@@ -56,6 +56,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.discovery.DiscoveryOwnership
 import org.schabi.newpipe.music.download.DownloadRuleKeys
 import org.schabi.newpipe.music.enrichment.DeepSeekKeyCheckResult
 import org.schabi.newpipe.music.enrichment.DeepSeekKeyValidator
@@ -168,6 +169,8 @@ fun MusicApp(
         .collectAsStateWithLifecycle()
     val deepseekLastError by MusicGraph.preferences.deepseekLastError
         .collectAsStateWithLifecycle()
+    val discoveryFeed by viewModel.discoveryFeed.collectAsStateWithLifecycle()
+    val discoveryRefreshing by viewModel.discoveryRefreshing.collectAsStateWithLifecycle()
     val pendingEnrichment by viewModel.pendingEnrichment.collectAsStateWithLifecycle()
     val partCounts by viewModel.partCounts.collectAsStateWithLifecycle()
     val showParts: (TrackEntity) -> Unit = { track ->
@@ -209,6 +212,9 @@ fun MusicApp(
     var showMetadataSettings by rememberSaveable { mutableStateOf(false) }
     var deepseekKeyPresent by remember {
         mutableStateOf(MusicGraph.deepseekKeys.read() != null)
+    }
+    var lastfmKeyPresent by remember {
+        mutableStateOf(MusicGraph.lastfmKeys.hasKey())
     }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var showSyncScreen by rememberSaveable { mutableStateOf(false) }
@@ -647,6 +653,8 @@ fun MusicApp(
                                 playlists = playlists,
                                 recentlyPlayed = recentlyPlayed,
                                 recentlyAdded = recentlyAdded,
+                                discovery = discoveryFeed,
+                                discoveryRefreshing = discoveryRefreshing,
                                 onOpenSearch = { serviceId ->
                                     viewModel.selectService(serviceId)
                                     tab = 1
@@ -659,6 +667,54 @@ fun MusicApp(
                                 onOpenPlaylist = { id -> detailPlaylistId = id },
                                 onPlayTrack = { track ->
                                     viewModel.playTracks(context, listOf(track))
+                                },
+                                onRefreshDiscovery = viewModel::refreshDiscovery,
+                                onPlayDiscoveryEntry = { entry ->
+                                    viewModel.playDiscoveryEntry(context, entry)
+                                },
+                                onPlayDiscoveryMix = { mix ->
+                                    viewModel.playDiscoveryMix(context, mix)
+                                },
+                                onBinDiscoveryEntry = { entry ->
+                                    viewModel.discoverySearchSong(entry)?.let { song ->
+                                        requestDownload(PendingDownload.SearchTrack(song))
+                                    }
+                                },
+                                onAddDiscoveryToPlaylist = { entry ->
+                                    if (entry.ownership == DiscoveryOwnership.OWNED &&
+                                        entry.existingTrackId != null
+                                    ) {
+                                        addToPlaylistIds = listOf(entry.existingTrackId)
+                                    } else {
+                                        viewModel.discoverySearchSong(entry)?.let { song ->
+                                            viewModel.ensureSearchTrack(song) { track ->
+                                                addToPlaylistIds = listOf(track.id)
+                                            }
+                                        }
+                                    }
+                                },
+                                onUpgradeDiscoveryEntry = { entry ->
+                                    val track = entry.existingTrackId
+                                        ?.let { id -> tracks.firstOrNull { it.id == id } }
+                                    if (track != null) {
+                                        requestDownload(PendingDownload.SingleTrack(track))
+                                    }
+                                },
+                                onSkipDiscoveryEntry = { entry ->
+                                    viewModel.skipDiscoveryEntry(entry.id)
+                                },
+                                onHideDiscoveryArtist = { entry ->
+                                    viewModel.hideDiscoveryArtist(entry.artist)
+                                },
+                                onOpenDiscoverySource = { entry ->
+                                    val url = entry.resolvedSong?.url ?: entry.queryOrUrl
+                                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            )
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -992,6 +1048,18 @@ fun MusicApp(
                     if (deepseekEnabled && deepseekKeyPresent) {
                         DeepSeekTagWorker.enqueueNow(context.applicationContext)
                     }
+                },
+                lastfmKeyPresent = lastfmKeyPresent,
+                onSaveLastfmKey = { key ->
+                    val saved = MusicGraph.lastfmKeys.write(key)
+                    if (saved) {
+                        lastfmKeyPresent = true
+                    }
+                    saved
+                },
+                onClearLastfmKey = {
+                    MusicGraph.lastfmKeys.clear()
+                    lastfmKeyPresent = false
                 },
                 onDismiss = { showMetadataSettings = false }
             )

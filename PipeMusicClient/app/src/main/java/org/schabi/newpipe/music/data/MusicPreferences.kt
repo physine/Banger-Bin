@@ -370,6 +370,7 @@ class MusicPreferences(context: Context) {
         return prefs.getLong(KEY_DEEPSEEK_USAGE_TOKENS, 0L).coerceAtLeast(0L)
     }
 
+    @Synchronized
     fun addDeepseekTokens(tokens: Long, now: Long = System.currentTimeMillis()) {
         val month = monthKey(now)
         val current = deepseekTokensUsedThisMonth(now)

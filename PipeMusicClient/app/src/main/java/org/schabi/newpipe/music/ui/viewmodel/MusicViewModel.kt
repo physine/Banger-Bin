@@ -44,6 +44,11 @@ import org.schabi.newpipe.music.data.library.ArtistDetail
 import org.schabi.newpipe.music.data.library.ArtistSummary
 import org.schabi.newpipe.music.data.library.GenreDetail
 import org.schabi.newpipe.music.data.library.GenreSummary
+import org.schabi.newpipe.music.discovery.DiscoveryEntry
+import org.schabi.newpipe.music.discovery.DiscoveryFeed
+import org.schabi.newpipe.music.discovery.DiscoveryMix
+import org.schabi.newpipe.music.discovery.DiscoveryOwnership
+import org.schabi.newpipe.music.discovery.DiscoverySong
 import org.schabi.newpipe.music.linked.PlaylistLinks
 import org.schabi.newpipe.music.local.ImportStatus
 import org.schabi.newpipe.music.local.LocalImportWorker
@@ -166,6 +171,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val pendingEnrichment: StateFlow<Int> =
         MusicGraph.database.trackDao().observeNeedsEnrichmentCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
+    val discoveryFeed: StateFlow<DiscoveryFeed> = MusicGraph.discovery.feed
+    val discoveryRefreshing: StateFlow<Boolean> = MusicGraph.discovery.refreshing
     val stats = repository.stats.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),
@@ -206,7 +213,100 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
         }
+        scope.launch {
+            runCatching { MusicGraph.discovery.ensureFresh() }
+                .onFailure {
+                    Log.w(
+                        "MusicDiscovery",
+                        "Initial discovery refresh failed (${it.javaClass.simpleName})"
+                    )
+                }
+        }
     }
+
+    fun refreshDiscovery() {
+        scope.launch {
+            runCatching {
+                MusicGraph.discovery.refresh(MusicPlayerController.state.value.current)
+            }.onFailure {
+                Log.w(
+                    "MusicDiscovery",
+                    "Discovery refresh failed (${it.javaClass.simpleName})"
+                )
+            }
+        }
+    }
+
+    fun skipDiscoveryEntry(entryId: String) = MusicGraph.discovery.skipEntry(entryId)
+
+    fun hideDiscoveryArtist(artist: String) = MusicGraph.discovery.hideArtist(artist)
+
+    fun discoverySearchSong(entry: DiscoveryEntry): SearchSong? {
+        val song = entry.resolvedSong ?: return null
+        return SearchSong(
+            serviceId = song.serviceId,
+            url = song.url,
+            title = song.title.ifBlank { entry.title },
+            artist = song.artist.ifBlank { entry.artist },
+            durationMs = song.durationMs,
+            thumbnailUrl = song.thumbnailUrl ?: entry.artworkUrl
+        )
+    }
+
+    fun playDiscoveryEntry(context: Context, entry: DiscoveryEntry) {
+        scope.launch {
+            try {
+                if (entry.ownership == DiscoveryOwnership.OWNED) {
+                    val track = entry.existingTrackId?.let { repository.getTrack(it) }
+                        ?: entry.localTrackId?.let { repository.getTrack(it) }
+                    if (track != null) {
+                        MusicPlayerController.playSingle(context, track)
+                    }
+                } else {
+                    val song = discoverySearchSong(entry) ?: return@launch
+                    val track = ensurePlayableSong(song)
+                    MusicPlayerController.playSingle(context, track)
+                    queueOtherParts(context, track)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("MusicDiscovery", "Discovery play failed (${error.javaClass.simpleName})")
+            }
+        }
+    }
+
+    fun playDiscoveryMix(context: Context, mix: DiscoveryMix) {
+        scope.launch {
+            try {
+                val tracks = mix.entries.mapNotNull { entry ->
+                    if (entry.ownership == DiscoveryOwnership.OWNED) {
+                        entry.existingTrackId?.let { repository.getTrack(it) }
+                            ?: entry.localTrackId?.let { repository.getTrack(it) }
+                    } else {
+                        discoverySearchSong(entry)?.let { ensurePlayableSong(it) }
+                    }
+                }.distinctBy { it.id }
+                if (tracks.isNotEmpty()) {
+                    MusicPlayerController.playQueue(context, tracks, 0)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("MusicDiscovery", "Discovery mix play failed (${error.javaClass.simpleName})")
+            }
+        }
+    }
+
+    private suspend fun ensurePlayableSong(song: SearchSong): TrackEntity =
+        repository.ensureStreamTrack(
+            serviceId = song.serviceId,
+            url = song.url,
+            title = song.title,
+            artist = song.artist,
+            durationMs = song.durationMs,
+            thumbnailUrl = song.thumbnailUrl
+        )
 
     private val _search = MutableStateFlow(
         SearchUiState(

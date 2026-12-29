@@ -1,5 +1,6 @@
 package org.schabi.newpipe.music
 
+import android.annotation.SuppressLint
 import android.content.Context
 import org.schabi.newpipe.music.data.MusicAccountManager
 import org.schabi.newpipe.music.data.MusicPreferences
@@ -9,6 +10,8 @@ import org.schabi.newpipe.music.data.library.AudioFileRepository
 import org.schabi.newpipe.music.data.library.LibraryQueryRepository
 import org.schabi.newpipe.music.data.library.PlaylistRepository
 import org.schabi.newpipe.music.data.library.TrackRepository
+import org.schabi.newpipe.music.discovery.DiscoveryRepository
+import org.schabi.newpipe.music.discovery.LastFmKeyStore
 import org.schabi.newpipe.music.enrichment.DeepSeekKeyStore
 import org.schabi.newpipe.music.linked.LinkedPlaylistSyncer
 import org.schabi.newpipe.music.stream.MusicSearchRepository
@@ -43,9 +46,14 @@ object MusicGraph {
         private set
     lateinit var deepseekKeys: DeepSeekKeyStore
         private set
+    lateinit var lastfmKeys: LastFmKeyStore
+        private set
     lateinit var sync: GitHubSyncManager
         private set
     lateinit var linkedPlaylists: LinkedPlaylistSyncer
+        private set
+    @SuppressLint("StaticFieldLeak") // Holds the application context for the process-wide cache.
+    lateinit var discovery: DiscoveryRepository
         private set
 
     fun init(context: Context) {
@@ -67,8 +75,17 @@ object MusicGraph {
             search = MusicSearchRepository(appContext)
             accounts = MusicAccountManager(appContext)
             deepseekKeys = DeepSeekKeyStore(appContext)
+            lastfmKeys = LastFmKeyStore(appContext)
             sync = GitHubSyncManager(appContext, database, repository)
             linkedPlaylists = LinkedPlaylistSyncer(appContext, search, repository)
+            discovery = DiscoveryRepository(
+                context = appContext,
+                db = database,
+                search = search,
+                preferences = preferences,
+                deepSeekKeyStore = deepseekKeys,
+                lastFmKeyStore = lastfmKeys
+            )
             initialized = true
         }
     }

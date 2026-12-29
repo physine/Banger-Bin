@@ -119,6 +119,43 @@ class MusicSearchRepository(context: Context) {
         }
     }
 
+    /**
+     * Related streams for a song URL. Used by discovery; failures are deliberately converted to an
+     * empty list so one unavailable source never breaks a refresh.
+     */
+    suspend fun related(serviceId: Int, url: String, limit: Int = 10): List<StreamInfoItem> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val info = ExtractorHelper.getNewStreamInfo(serviceId, url)
+                info.relatedItems.orEmpty()
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(limit)
+            }.getOrElse {
+                Log.w(
+                    TAG,
+                    "Related lookup failed for service $serviceId (${it.javaClass.simpleName})"
+                )
+                emptyList()
+            }
+        }
+
+    /** Kiosk/chart streams such as SoundCloud Top 50. */
+    suspend fun kiosk(serviceId: Int, url: String, limit: Int = 10): List<StreamInfoItem> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val info = ExtractorHelper.getKioskInfo(serviceId, url, false).blockingGet()
+                info.relatedItems.orEmpty()
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(limit)
+            }.getOrElse {
+                Log.w(
+                    TAG,
+                    "Kiosk lookup failed for service $serviceId (${it.javaClass.simpleName})"
+                )
+                emptyList()
+            }
+        }
+
     /** Only BiliBili splits one upload into several parts. */
     fun supportsParts(serviceId: Int): Boolean = serviceId == ServiceList.BiliBili.serviceId
 

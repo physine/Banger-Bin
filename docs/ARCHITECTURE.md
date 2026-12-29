@@ -121,6 +121,36 @@ model and merges fallback ids; the settings screen uses it for the read-only mod
 shows checking/accepted/rejected/unverified feedback. `ui/screens/MetadataEnrichmentScreen.kt`
 owns the screen and the "Enrich now" trigger; the pending count is observed from Room.
 
+### Discovery
+
+The discovery package (`music/discovery`) keeps the feature self-contained and does not add a
+Room table (the database remains at v5). `DiscoveryProvider.fetchCandidates(seed)` is implemented
+by `LocalDiscoveryProvider` (offline Room queries for Daily Mixes, Because You Played, Forgotten
+Gems and Radio Seed), `ExtractorDiscoveryProvider` (YouTube related/search, SoundCloud related/
+chart, Bandcamp search through `MusicSearchRepository`), `FreeMetadataDiscoveryProvider` (Deezer
+public endpoints plus optional Last.fm methods, paced requests and 12-hour response cache) and
+`DeepSeekQueryPlanner` (strict JSON query planning, only with a saved key and under the monthly
+cap, cached by input hash, recording usage in the shared token counter).
+
+`DiscoveryResolver` turns candidates into concrete extractor songs, applies fuzzy title/artist/
+duration scoring, checks version tags and compares against Room. It returns OWNED, VARIANT
+(same title/artist, different version tags or duration outside ±5s) or UNIQUE entries; exact URL
+identity wins so a download never duplicates the same remote source. `DiscoveryRepository`
+orchestrates providers concurrently with timeouts, builds "Fresh for You", rebuilds local rows,
+saves a private JSON snapshot and merges cached Fresh results when offline. Provider responses and
+DeepSeek plans live under the private `files/discovery/` cache; hidden artists are stored in
+`pipemusic_discovery` SharedPreferences (the optional Last.fm API key uses the separate encrypted
+`LastFmKeyStore`), while Skip is session-only and cleared on refresh.
+
+`DiscoveryRefreshWorker` runs daily with unmetered-network and charging constraints. Home collects
+`DiscoveryRepository.feed`/`refreshing` through `MusicViewModel`; the Discover block in
+`ui/components/DiscoverySection.kt` is rendered inside the existing Home LazyColumn. Play and Bin
+it call the same search-song, ensure-track and `PendingDownload`/download-template paths as Search;
+Add to playlist reuses the existing sheet, Upgrade quality requests the existing owned track's
+download, and Open source launches the resolved page URL. Version-tag extraction lives in
+`DiscoveryMatching.kt` with unit tests for title/artist/duration matching, codec round-trips and
+hidden-artist filtering.
+
 ## Playback
 
 - `MusicPlayerService` owns one ExoPlayer instance and one `MediaSessionCompat`. It handles audio

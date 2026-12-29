@@ -40,8 +40,12 @@ import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.discovery.DiscoveryEntry
+import org.schabi.newpipe.music.discovery.DiscoveryFeed
+import org.schabi.newpipe.music.discovery.DiscoveryMix
 import org.schabi.newpipe.music.stream.MusicService
 import org.schabi.newpipe.music.ui.components.Artwork
+import org.schabi.newpipe.music.ui.components.DiscoverySection
 import org.schabi.newpipe.music.ui.components.ServiceChip
 import org.schabi.newpipe.music.ui.components.TileStyle
 
@@ -55,8 +59,8 @@ private data class HomeShortcut(
 
 /**
  * Spotify-style Home: platform pill shortcuts at the top, a two-column quick-access grid
- * (Liked Songs, Local files and playlists), then horizontal Recently played / Recently added
- * rows. There is deliberately no app title, greeting or search bar here.
+ * (Liked Songs, Local files and playlists), a Discover block, then horizontal Recently played /
+ * Recently added rows. There is deliberately no app title, greeting or search bar here.
  */
 @Composable
 fun HomeScreen(
@@ -64,11 +68,22 @@ fun HomeScreen(
     playlists: List<PlaylistWithCount>,
     recentlyPlayed: List<TrackEntity>,
     recentlyAdded: List<TrackEntity>,
+    discovery: DiscoveryFeed,
+    discoveryRefreshing: Boolean,
     onOpenSearch: (Int) -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
-    onPlayTrack: (TrackEntity) -> Unit
+    onPlayTrack: (TrackEntity) -> Unit,
+    onRefreshDiscovery: () -> Unit,
+    onPlayDiscoveryEntry: (DiscoveryEntry) -> Unit,
+    onPlayDiscoveryMix: (DiscoveryMix) -> Unit,
+    onBinDiscoveryEntry: (DiscoveryEntry) -> Unit,
+    onAddDiscoveryToPlaylist: (DiscoveryEntry) -> Unit,
+    onUpgradeDiscoveryEntry: (DiscoveryEntry) -> Unit,
+    onSkipDiscoveryEntry: (DiscoveryEntry) -> Unit,
+    onHideDiscoveryArtist: (DiscoveryEntry) -> Unit,
+    onOpenDiscoverySource: (DiscoveryEntry) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val likedTitle = stringResource(R.string.pm_liked_songs)
@@ -152,6 +167,22 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                DiscoverySection(
+                    feed = discovery,
+                    refreshing = discoveryRefreshing,
+                    onRefresh = onRefreshDiscovery,
+                    onPlayEntry = onPlayDiscoveryEntry,
+                    onPlayMix = onPlayDiscoveryMix,
+                    onBinEntry = onBinDiscoveryEntry,
+                    onAddToPlaylist = onAddDiscoveryToPlaylist,
+                    onUpgradeEntry = onUpgradeDiscoveryEntry,
+                    onSkipEntry = onSkipDiscoveryEntry,
+                    onHideArtist = onHideDiscoveryArtist,
+                    onOpenSource = onOpenDiscoverySource
+                )
             }
 
             if (recentlyPlayed.isNotEmpty()) {

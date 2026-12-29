@@ -94,11 +94,16 @@ fun MetadataEnrichmentScreen(
     onModelChange: (String) -> Unit,
     onCapChange: (Long) -> Unit,
     onEnrichNow: () -> Unit,
+    lastfmKeyPresent: Boolean,
+    onSaveLastfmKey: (String) -> Boolean,
+    onClearLastfmKey: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val numbers = remember { NumberFormat.getIntegerInstance() }
     var keyInput by remember { mutableStateOf("") }
+    var lastfmInput by remember { mutableStateOf("") }
+    var lastfmMessage by remember { mutableStateOf<String?>(null) }
     var keyMessage by remember { mutableStateOf<String?>(null) }
     var keyCheck by remember { mutableStateOf<KeyCheckUi>(KeyCheckUi.Idle) }
     var availableModels by remember { mutableStateOf<List<DeepSeekModelInfo>>(emptyList()) }
@@ -118,6 +123,8 @@ fun MetadataEnrichmentScreen(
     val networkText = stringResource(R.string.pm_deepseek_key_unverified_network)
     val serverText = stringResource(R.string.pm_deepseek_key_unverified_server)
     val unknownText = stringResource(R.string.pm_deepseek_key_unverified_unknown)
+    val lastfmNeededText = stringResource(R.string.pm_discover_lastfm_needed)
+    val lastfmSaveErrorText = stringResource(R.string.pm_discover_lastfm_save_error)
 
     LaunchedEffect(keyPresent, checkRequest) {
         if (!keyPresent) {
@@ -491,6 +498,88 @@ fun MetadataEnrichmentScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.pm_deepseek_error, error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.pm_discover_lastfm_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.pm_discover_lastfm_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (lastfmKeyPresent) {
+                        stringResource(R.string.pm_discover_lastfm_key_saved)
+                    } else {
+                        stringResource(R.string.pm_discover_lastfm_key_missing)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (lastfmKeyPresent) colors.primary else colors.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = lastfmInput,
+                    onValueChange = { value ->
+                        lastfmInput = value
+                        lastfmMessage = null
+                    },
+                    label = { Text(stringResource(R.string.pm_discover_lastfm_api_key)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = stringResource(R.string.pm_discover_lastfm_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lastfmKeyPresent) {
+                        TextButton(onClick = {
+                            onClearLastfmKey()
+                            lastfmInput = ""
+                            lastfmMessage = null
+                        }) {
+                            Text(stringResource(R.string.pm_discover_lastfm_clear))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            if (lastfmInput.isBlank()) {
+                                lastfmMessage = lastfmNeededText
+                            } else {
+                                val saved = onSaveLastfmKey(lastfmInput.trim())
+                                if (saved) {
+                                    lastfmInput = ""
+                                    lastfmMessage = null
+                                } else {
+                                    lastfmMessage = lastfmSaveErrorText
+                                }
+                            }
+                        },
+                        enabled = lastfmInput.isNotBlank()
+                    ) {
+                        Text(stringResource(R.string.pm_discover_lastfm_save))
+                    }
+                }
+                lastfmMessage?.let { message ->
+                    Text(
+                        text = message,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.error
                     )
