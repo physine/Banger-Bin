@@ -28,7 +28,9 @@ NewPipe  ->  PipePipe  ->  PipeMusic  ->  Banger Bin (personal app name)
   package and sync protocol are still PipeMusic, and the app remains GPL-3.0.
 
 Banger Bin / this repository is **not affiliated with or endorsed by** the PipeMusic, PipePipe or
-NewPipe projects. Upstream copyright notices and the GPL-3.0 license are preserved.
+NewPipe projects. The interface follows the general black/charcoal layout conventions of modern
+music apps and is not affiliated with or endorsed by Spotify. Upstream copyright notices and the
+GPL-3.0 license are preserved.
 
 English is the primary language of this repository. A Chinese companion document is available at
 [README.zh-CN.md](README.zh-CN.md); when the two differ, the English version is authoritative.
@@ -43,19 +45,23 @@ English is the primary language of this repository. A Chinese companion document
 
 ### What changed in PipeMusic
 
-- A new single-activity Jetpack Compose interface: Home, Search, Library, Playlists and
-  Profile, with a docked mini player and a full-screen player. The shell is dark-first and
-  edge-to-edge.
-- An audio-only `MusicPlayerService` built on ExoPlayer 2.18.7 and `MediaSessionCompat`.
+- A new single-activity Jetpack Compose interface: Home, Search, Your Library, Playlists and
+  Profile, with a docked now-playing bar and a full-screen player. The shell is dark-first,
+  edge-to-edge and Spotify-inspired: pure black/charcoal surfaces, platform pill shortcuts,
+  quick-access tiles, a white search bar with browse tiles, and white active navigation items.
+- An audio-only `MusicPlayerService` built on ExoPlayer 2.18.7 and `MediaSessionCompat`. It owns
+  audio focus: another app's audio pauses it, and playback resumes after a transient interruption
+  when focus returns.
 - A separate Room database for tracks, local folder roots, playlists, play history and search
-  history (v2, with an explicit v1→v2 migration).
+  history (v3, with explicit v1→v2 and v2→v3 migrations).
 - In-place local library scanning: user-selected SAF folders are indexed recursively without
   copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
   updates and missing-file handling are included.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
-- Eight preset themes, custom accent color, light/dark/system/AMOLED modes, Android 12+ dynamic
-  color, artwork tinting and persistent preferences.
+- Nine preset themes (Emerald is the default for new installs), custom accent color,
+  light/dark/system/AMOLED modes, Android 12+ dynamic color, artwork tinting and persistent
+  preferences. Dark mode uses neutral black surfaces so every accent keeps the same shell.
 - Background playback, media notification, lock-screen controls, headset controls and a sleep
   timer.
 - A visible source/quality badge for the selected stream (source, codec, bitrate/lossless) and a
@@ -64,7 +70,8 @@ English is the primary language of this repository. A Chinese companion document
 - Configurable download path templates, per-playlist and per-channel folder rules, optional
   “ask where to download”, and collision-safe placement into app storage or a user-picked SAF tree.
 - Unit-tested pure logic for playlist ordering, the player queue, local folder trees, download
-  templates/rules and the source-priority resolver.
+  templates/rules and the source-priority resolver. A maximum song-length slider filters long
+  playlist items before a download is queued.
 
 ## Download
 
@@ -83,6 +90,13 @@ same source tree and install as a separate app (`.debug` application ID).
   download it, or save it as a linked local playlist. Linked playlists take the remote title by
   default, refresh every 12 hours and have a **Sync now** action; manually renamed playlists and
   songs added by hand survive refreshes. The search box also has an **X** button to clear it.
+- A Spotify-inspired dark UI: black/charcoal surfaces, platform pills at the top of Home,
+  Liked Songs / Local files / playlist quick tiles, Recently played and Recently added rails,
+  a white search bar with coloured browse tiles, a row-based Your Library, and a compact
+  now-playing bar above the bottom navigation.
+- Before a playlist batch is queued, a slider from zero (no limit) to the longest song lets you
+  skip long songs that would take too much space.
+- Audio pauses when another app takes audio focus and resumes after transient interruptions.
 - Download audio where the source exposes a downloadable audio stream. Files are staged and then
   placed into the app library using the configured folder template, or into a folder you pick.
   HLS-only sources are handled through FFmpeg when possible; audio is not re-encoded.
@@ -101,14 +115,14 @@ same source tree and install as a separate app (`.debug` application ID).
 
 | Home | Search |
 | :---: | :---: |
-| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with the compact platform shortcut list">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
+| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with platform pills, quick-access tiles and recently played rails (pre-redesign screenshot)">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
 | **Library** | **Appearance** |
 | [<img src="docs/images/screenshots/03-library.png" width="300" alt="Library screen with song count, duration, storage, folder scanning and filters">](docs/images/screenshots/03-library.png) | [<img src="docs/images/screenshots/04-theme.png" width="300" alt="Theme screen with preset themes, custom accent color picker and appearance modes">](docs/images/screenshots/04-theme.png) |
 
 Screenshots are captured on a phone running the debug build. The status bar and gesture bar are
-cropped. The screenshots above predate the Phase 1 dark-first docked shell, folder tree, quality
-badge and download-path settings, so those new controls are described in text rather than shown
-here. See [docs/PHASE1_REPORT.md](docs/PHASE1_REPORT.md) for the current shell and feature details.
+cropped. The screenshots above predate the Spotify-inspired shell, folder tree, quality badge and
+download-path settings, so those newer controls are described in text rather than shown here. See
+[docs/FEATURES.md](docs/FEATURES.md) for the current screens and behaviours.
 
 ## Project layout
 

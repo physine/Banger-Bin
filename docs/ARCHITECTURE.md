@@ -82,7 +82,10 @@ not preferences.
 
 - `MusicPlayerService` owns one ExoPlayer instance and one `MediaSessionCompat`. It handles audio
   focus, headset disconnection, the foreground notification, lock-screen controls, media buttons
-  and the sleep timer.
+  and the sleep timer. ExoPlayer's own focus handling is disabled; the service requests focus with
+  `AUDIOFOCUS_GAIN` when playback starts, pauses on transient loss and transient duck requests, and
+  resumes on `AUDIOFOCUS_GAIN` only when it was playing. A permanent `AUDIOFOCUS_LOSS` stays paused.
+  `onTaskRemoved` stops playback and the manifest marks the service `stopWithTask`.
 - `PlaybackQueue` is pure Kotlin logic holding the track list, current index, shuffle order and
   repeat mode. It is covered by unit tests.
 - `MusicPlayerController` binds the service and exposes playback state as `StateFlow`. The
@@ -96,7 +99,7 @@ not preferences.
 - `PlayerUiState.audioQuality` carries the source, codec and bitrate of the audio actually selected
   for the current track. Remote value mirrors `AudioPlaybackResolver`'s filter/selection pipeline;
   local value is read from the document's MIME type with `MediaExtractor` and the stored bitrate.
-  The full player and compact mini-player render it as a `source · codec · bitrate/lossless` badge.
+  The full player renders it as a `source · codec · bitrate/lossless` badge.
 
 ## Search and streaming
 
@@ -135,7 +138,10 @@ Both are WorkManager foreground workers so they survive leaving the screen:
   interrupted failures, and cancellation cleanup writes under `NonCancellable` so a stopped
   coroutine cannot leave a row stuck at “Downloading 0%”. Single-song downloads still use one
   per-track worker. Retry, cancel and duplicate suppression are handled by WorkManager + the row
-  state.
+  state. Before a batch is queued, `DownloadLengthFilter` (pure logic, unit-tested) and
+  `DownloadLengthDialog` in the UI filter out songs longer than a chosen maximum; zero means no
+  limit and unknown durations are kept. The filtered tracks/indices are passed to the existing
+  queue functions, so no download rule or schema changes.
 - `LocalImportWorker` scans a SAF tree with `FolderScanner` and indexes audio documents in place.
   Nothing is copied: the document URI is stored in `mediaUri`, metadata and embedded artwork are
   read through `MediaMetadataRetriever.setDataSource(context, uri)`, and only the artwork thumbnail
@@ -212,17 +218,30 @@ stack and `BackHandler` instead of Navigation Compose. Screens: Home, Search, Li
 Playlist detail, Profile, download-path settings, sync and theme settings, plus a persistent mini
 player and a full-screen player overlay.
 
-The shell is dark-first (new installs default to the dark mode; light/system remain selectable)
-and edge-to-edge. The bottom navigation is a full-width docked surface with a small active-icon
-pill, Home/Search/Library/Playlists/Profile tabs, and a navigation-bar inset inside the bar. The
-mini-player is a rounded card directly above it (animated in/out) and exposes artwork, title,
-artist, codec/bitrate badge, progress, play/pause and next. It is hidden under the full-screen
-player overlay.
+The shell is dark-first (new installs default to the dark mode; light/system remain selectable),
+edge-to-edge and Spotify-inspired. Dark schemes use neutral nearly black surfaces (#121212) with
+charcoal cards and white active navigation items; the selected theme preset still supplies accent
+colours. The bottom navigation is a flat full-width bar without the previous active-icon pill, and
+the mini-player is a full-width charcoal bar with a top progress line, artwork, title, artist,
+play/pause and next; it is hidden under the full-screen player overlay.
 
-`MusicTheme` and `ColorSchemeFactory` provide eight preset seed colours, a custom HSV picker,
-light/dark/system/AMOLED modes, Android 12+ dynamic colour and optional artwork-based tinting.
-Colour schemes are cached per seed and mode. No Spotify assets, logos or trademarks are used; only
-generic dark-music-app layout patterns (dark surfaces, docked nav, mini-player, cards) are followed.
+- **Home** is a platform-pill row, a two-column quick-access grid (Liked Songs, Local files and up
+  to six playlists) and Recently played / Recently added artwork rails. No app title or greeting.
+- **Search** uses a white rounded field. The empty state shows a Browse all grid of coloured
+  service tiles, a Jump back in playlist rail and recent searches. Results show service pills.
+- **Your Library** has download/search/Add header actions, filter pills, a hidden-until-toggled
+  search field, a count/sort row and row-based song list with 4 dp artwork. Library statistics
+  moved to Profile.
+- **Playlists** is a row-based library list with Liked Songs pinned first, square covers, track
+  counts and linked-playlist sync badges.
+- `TileStyle` holds the brand-less gradient pairs used by quick-access and service tiles.
+
+`MusicTheme` and `ColorSchemeFactory` provide nine preset seed colours (Emerald, Aurora, Sunset,
+Forest, Ocean, Lavender, Rose, Amber, Graphite), a custom HSV picker, light/dark/system/AMOLED
+modes, Android 12+ dynamic colour and optional artwork-based tinting. Colour schemes are cached
+per seed and mode; `ThemeConfig` defaults to Emerald while stored user choices are kept. No Spotify
+assets, logos, artwork or trademarks are used; the layout only follows generic dark-music-app
+conventions.
 
 ## Entry point isolation
 

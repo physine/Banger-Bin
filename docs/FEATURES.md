@@ -11,44 +11,51 @@ Screenshots of the main screens are stored in [`images/screenshots`](images/scre
 
 ### Home
 
-A compact launcher with only the platform shortcuts, laid out as wrapping chips. Tapping a platform
-opens Search for that service; **All** opens Search with the default service. There is no greeting,
-brand heading, search box or media carousel on Home — those live in the Search, Library and
-Playlists tabs, the mini-player and Profile. The shell is dark-first with a docked bottom navigation
-bar (Home, Search, Library, Playlists, Profile) and a mini-player above it.
+A Spotify-inspired launcher. A horizontal row of rounded pills starts with **All** and then each
+platform; tapping one opens Search for that service. Below are two-column quick-access tiles for
+**Liked Songs**, **Local files** and up to six playlists, followed by horizontal **Recently played**
+and **Recently added** rails with square artwork cards. There is no app title, greeting or search
+box on Home. The shell is dark-first with neutral black surfaces, a flat white-active bottom
+navigation bar (Home, Search, Your Library, Playlists, Profile) and a now-playing bar above it.
 
 <img src="images/screenshots/01-discover.png" width="260" alt="Discover screen">
 
 ### Search
 
-Type a query to search the selected service. Use the service chips to switch between YouTube,
-SoundCloud, Bandcamp, BiliBili, Niconico, PeerTube, media.ccc.de and the other services provided by
-the extractor. Results are paginated; each row offers download and a context menu. Pasting or
-sharing a link into the app resolves the track directly. A playlist link opens the playlist sheet
-(play/download/save), and the **X** button in the field clears the query and results at once.
+The search page has a large **Search** title and a white rounded search field. With an empty query
+it shows a **Browse all** grid of coloured platform tiles (YouTube, SoundCloud, BiliBili, Bandcamp,
+PeerTube, Niconico, media.ccc.de and others), a **Jump back in** rail of your playlists, and recent
+searches. Tapping a tile selects that platform and opens the keyboard. Once a query is present, the
+platform pills appear for switching and results are paginated; each row offers download and a
+context menu. Pasting or sharing a link resolves the track directly. A playlist link opens the
+playlist sheet (play/download/save), and the **X** button in the field clears the query and results
+at once.
 
 <img src="images/screenshots/02-search.png" width="260" alt="Search screen">
 
 ### Library
 
-Shows track count, total duration and storage used. **Add folder** opens the system folder picker
-and indexes supported audio files (mp3, m4a, aac, flac, wav, ogg, opus and more) in place through
-the Storage Access Framework. No audio is copied into the app. Metadata, embedded artwork, duration,
-bitrate and the folder hierarchy are stored; the folder tree is shown under **Folders**, where each
-scanned root can be rescanned and each folder can be played. Rescans update changed files, skip
-unchanged ones and mark files that disappeared as unavailable while keeping their playlists and
-statistics. Filters: All, Local, Downloaded, Recently added, Favourites, Folders. Multi-selection
-enables batch playlist/favourite/delete actions for songs. Removing a local in-place row never
-deletes the real file.
+**Your Library** is a Spotify-style list; library statistics now live in Profile. The header has a
+downloads shortcut while downloads are active, a search toggle and an **Add** menu with **Add
+folder** and **Add file**. **Add folder** opens the system folder picker and indexes supported audio
+files (mp3, m4a, aac, flac, wav, ogg, opus and more) in place through the Storage Access Framework.
+No audio is copied into the app. Metadata, embedded artwork, duration, bitrate and the folder
+hierarchy are stored; the folder tree is shown under **Folders**, where each scanned root can be
+rescanned and each folder can be played. Rescans update changed files, skip unchanged ones and mark
+files that disappeared as unavailable while keeping their playlists and statistics. Filter pills:
+All, Local, Downloaded, Recently added, Favourites, Folders. Multi-selection enables batch
+playlist/favourite/delete actions for songs. Removing a local in-place row never deletes the real
+file.
 
 <img src="images/screenshots/03-library.png" width="260" alt="Library screen">
 
 ### Playlists
 
-Favourites plus user playlists shown as a mosaic grid. A playlist detail page offers play all,
-shuffle, download all, a per-playlist folder-template rule, reordering and removal of tracks.
-Adding a track to a playlist can also create a new playlist on the spot. Playlists and albums
-opened from search also support batch download.
+A Spotify-style list with **Liked Songs** pinned at the top (with play and shuffle actions) and one
+row per playlist showing square artwork, name, track count and a sync icon for linked playlists. A
+playlist detail page offers play all, shuffle, download all, a per-playlist folder-template rule,
+reordering and removal of tracks. Adding a track to a playlist can also create a new playlist on
+the spot. Playlists and albums opened from search also support batch download.
 
 A playlist link can be saved as a linked local playlist named after the remote playlist. Its
 remote songs are mirrored in remote order (additions, removals and reordering), while manual
@@ -65,9 +72,9 @@ GitHub sync, supported services, open source licences and version information.
 
 ## Playback
 
-- Docked mini player directly above the bottom navigation with artwork, title, artist/status, a
-  compact codec/bitrate badge, play/pause, next and a thin progress line. Tap to open the full
-  player.
+- Spotify-style now-playing bar directly above the bottom navigation: full-width charcoal strip
+  with artwork, title, artist/status, play/pause, next and a thin progress line. Tap to open the
+  full player. The quality badge lives in the full player.
 - Full player shows large artwork, title, artist, a visible source/codec/bitrate (or Lossless)
   badge, a draggable progress bar, shuffle, previous, play/pause, next and repeat, plus favourite,
   add to playlist, download, queue and sleep timer.
@@ -78,10 +85,18 @@ GitHub sync, supported services, open source licences and version information.
 - Local playback uses the SAF document URI directly for in-place files; if a file was removed,
   the player shows a “rescan its folder” error instead of trying a remote URL.
 - Repeat modes: off (sequential), repeat all, repeat one. Shuffle can be combined with any mode.
+- Audio focus: when another app takes over audio, playback pauses rather than ducking. After a
+  transient interruption (a call, prompt, navigation or another app's clip) playback resumes when
+  focus returns; a permanent hand-off to another media app leaves it paused for the user to start.
 - Background playback with a media notification, lock-screen controls and headset buttons.
 - Sleep timer stops playback after the selected duration.
 
 ## Downloads
+
+Before a playlist or multi-song selection is queued, a **Download playlist** dialog offers a
+maximum song-length slider from zero (No limit) to the longest selected song. Songs longer than the
+chosen limit are skipped so large files do not enter the batch; the dialog shows how many songs fit
+the limit before **Download** is enabled.
 
 Downloads run as foreground work and survive leaving the screen. A playlist or other batch is
 downloaded by one worker song after song, so Android is not asked to start dozens of foreground
@@ -139,11 +154,13 @@ independently of the app.
 
 ## Appearance
 
-The shell is dark-first by default (light/system remain selectable). Eight preset themes, a custom
-accent colour with an HSV picker and hex input, light, dark, system and AMOLED modes, Android 12+
-dynamic colour, and optional artwork-based tinting on the player screen. All choices persist
-across restarts. No Spotify logos, assets or trademarks are included; only generic dark-music-app
-layout patterns are used.
+The shell is dark-first by default (light/system remain selectable). Dark mode uses neutral nearly
+black surfaces (#121212 with charcoal cards) regardless of the chosen accent, so every preset keeps
+the Spotify-inspired shell. Nine preset themes (including the default **Emerald** for new installs),
+a custom accent colour with an HSV picker and hex input, light, dark, system and AMOLED modes,
+Android 12+ dynamic colour and optional artwork-based tinting are available. All choices persist
+across restarts. No Spotify logos, artwork, audio or trademarks are included, and Banger Bin is not
+affiliated with Spotify.
 
 <img src="images/screenshots/04-theme.png" width="260" alt="Theme and appearance settings">
 
