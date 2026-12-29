@@ -13,6 +13,9 @@ interface TrackDao {
     @Query("SELECT * FROM music_tracks ORDER BY title COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM music_tracks")
+    suspend fun getAll(): List<TrackEntity>
+
     @Query("SELECT * FROM music_tracks WHERE type = 0 ORDER BY title COLLATE NOCASE ASC")
     fun observeLocal(): Flow<List<TrackEntity>>
 
@@ -181,6 +184,19 @@ interface PlaylistDao {
     )
     fun observeAllWithCount(): Flow<List<PlaylistWithCount>>
 
+    @Query(
+        "SELECT p.id, p.name, p.createdAt, p.updatedAt, COUNT(pt.trackId) AS trackCount, " +
+            "(SELECT t.artworkUri FROM music_playlist_tracks pt2 " +
+            " INNER JOIN music_tracks t ON t.id = pt2.trackId " +
+            " WHERE pt2.playlistId = p.id ORDER BY pt2.position LIMIT 1) AS coverUrl, " +
+            "p.remoteKey AS remoteKey, p.remoteName AS remoteName, " +
+            "p.lastSyncedAt AS lastSyncedAt " +
+            "FROM music_playlists p " +
+            "LEFT JOIN music_playlist_tracks pt ON pt.playlistId = p.id " +
+            "GROUP BY p.id ORDER BY p.updatedAt DESC"
+    )
+    suspend fun getAllWithCountAsList(): List<PlaylistWithCount>
+
     @Query("SELECT * FROM music_playlists WHERE id = :id")
     fun observeById(id: Long): Flow<PlaylistEntity?>
 
@@ -198,6 +214,27 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM music_playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun entries(playlistId: Long): List<PlaylistTrackEntity>
+
+    @Query("SELECT * FROM music_playlist_tracks WHERE trackId = :trackId ORDER BY playlistId, position")
+    suspend fun entriesForTrack(trackId: Long): List<PlaylistTrackEntity>
+
+    @Query(
+        "SELECT * FROM music_playlist_tracks " +
+            "WHERE playlistId = :playlistId AND trackId = :trackId LIMIT 1"
+    )
+    suspend fun entry(playlistId: Long, trackId: Long): PlaylistTrackEntity?
+
+    @Query("SELECT COUNT(*) FROM music_playlist_tracks WHERE trackId = :trackId")
+    suspend fun countMemberships(trackId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM music_playlist_tracks")
+    suspend fun countAllEntries(): Int
+
+    @Query(
+        "SELECT trackId AS trackId, COUNT(*) AS playlistCount " +
+            "FROM music_playlist_tracks GROUP BY trackId"
+    )
+    suspend fun membershipCounts(): List<TrackMembershipRow>
 
     /**
      * Playlist names and membership without touching the songs table, so that the flow only
@@ -276,6 +313,9 @@ interface HistoryDao {
 
     @Query("DELETE FROM music_play_history")
     suspend fun clear()
+
+    @Query("UPDATE music_play_history SET trackId = :keepTrackId WHERE trackId = :duplicateTrackId")
+    suspend fun reassignTrack(keepTrackId: Long, duplicateTrackId: Long): Int
 }
 
 @Dao

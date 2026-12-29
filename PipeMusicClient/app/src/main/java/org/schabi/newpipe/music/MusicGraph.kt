@@ -5,6 +5,10 @@ import org.schabi.newpipe.music.data.MusicAccountManager
 import org.schabi.newpipe.music.data.MusicPreferences
 import org.schabi.newpipe.music.data.MusicRepository
 import org.schabi.newpipe.music.data.db.MusicDatabase
+import org.schabi.newpipe.music.data.library.AudioFileRepository
+import org.schabi.newpipe.music.data.library.LibraryQueryRepository
+import org.schabi.newpipe.music.data.library.PlaylistRepository
+import org.schabi.newpipe.music.data.library.TrackRepository
 import org.schabi.newpipe.music.linked.LinkedPlaylistSyncer
 import org.schabi.newpipe.music.stream.MusicSearchRepository
 import org.schabi.newpipe.music.sync.GitHubSyncManager
@@ -21,6 +25,14 @@ object MusicGraph {
     lateinit var database: MusicDatabase
         private set
     lateinit var repository: MusicRepository
+        private set
+    lateinit var tracks: TrackRepository
+        private set
+    lateinit var audioFiles: AudioFileRepository
+        private set
+    lateinit var playlists: PlaylistRepository
+        private set
+    lateinit var library: LibraryQueryRepository
         private set
     lateinit var preferences: MusicPreferences
         private set
@@ -44,6 +56,10 @@ object MusicGraph {
             val appContext = context.applicationContext
             database = MusicDatabase.getInstance(appContext)
             repository = MusicRepository(appContext, database)
+            tracks = TrackRepository(database)
+            audioFiles = AudioFileRepository(database)
+            playlists = PlaylistRepository(database)
+            library = LibraryQueryRepository(database)
             preferences = MusicPreferences(appContext)
             search = MusicSearchRepository(appContext)
             accounts = MusicAccountManager(appContext)

@@ -36,7 +36,7 @@ The Phase 1 work packages, the pre-Phase 1 gap analysis and the migration notes 
 flowchart LR
   UI[Compose UI and MusicViewModel] --> REPO[MusicRepository]
   UI --> CTRL[MusicPlayerController]
-  REPO --> DB[(Room pipemusic.db v3)]
+  REPO --> DB[(Room pipemusic.db v4)]
   REPO --> PREF[(SharedPreferences)]
   REPO --> IMPORT[LocalImportWorker]
   REPO --> DL[AudioDownloadWorker]
@@ -56,27 +56,39 @@ flowchart LR
 `MusicDatabase` is a standalone Room database (`pipemusic.db`, schema exported under
 `PipeMusicClient/app/schemas/`) that is intentionally separate from the legacy NewPipe database.
 This avoids migrations against upstream entities at the cost of a small amount of duplicated
-metadata. It is currently at version 3; `MIGRATION_1_2` adds the in-place scan fields and the
-local-folder table without touching legacy entities, and `MIGRATION_2_3` adds the remote-playlist
-link fields to `Playlist` plus the `remoteManaged` flag on `PlaylistTrack`.
+metadata. It is currently at version 4; `MIGRATION_1_2` adds the in-place scan fields and the
+local-folder table, `MIGRATION_2_3` adds the remote-playlist link fields, and `MIGRATION_3_4`
+separates physical `AudioFile` rows from logical tracks and backfills normalized artists, albums,
+play statistics, metadata provenance and duplicate candidates. No migration uses destructive
+fallback.
 
 Entities:
 
 | Entity | Purpose |
 | --- | --- |
-| `Track` | A song: source metadata, local file path or SAF document URI, download state, folder/root path, bitrate, missing flag, favourite flag, play count |
-| `LocalFolder` | A persisted SAF tree root that was scanned in place |
-| `Playlist` | A user playlist, optionally linked to a remote playlist (canonical key, service, URL, last remote title and sync time) |
-| `PlaylistTrack` | Ordered join table between playlists and tracks; `remoteManaged` marks rows owned by a linked remote playlist |
-| `PlayHistory` | Recently played entries |
-| `SearchHistory` | Recent queries |
+| `Track` (`music_tracks`) | Logical song metadata, favourite/play/download compatibility mirrors, normalized `albumId`, `canonicalAudioFileId`, `metadataConfidence` and timestamps. The legacy `id` column is the logical trackId |
+| `AudioFile` | Physical file on disk: URI/path, source, codec/bitrate/sample-rate/channels, lossless flag, SHA-256, acoustic fingerprint, duration, quality score, availability/quarantine flags |
+| `Artist`, `TrackArtist` | Normalized artists and ordered PRIMARY/FEATURED many-to-many links |
+| `Genre`, `TrackGenre` | Normalized genres with provenance and confidence |
+| `Album` | Album metadata; a track points at one album through `Track.albumId` |
+| `Playlist`, `PlaylistTrack` | Playlists and ordered cross-references. Membership only references Track IDs; deleting a membership never touches an AudioFile |
+| `TrackStats` | Normalized playCount/lastPlayedAt/liked/skipCount; kept in sync with legacy writes by SQLite triggers |
+| `DuplicateCandidate` | Potential duplicate pairs with similarity, match reason and status; retained as an audit row after a merge |
+| `MetadataProvenance` | Per-track/per-field source and confidence (MANUAL > EMBEDDED > EXTRACTOR > FILENAME > ML_PREDICTED) |
+| `PlayHistory`, `SearchHistory`, `LocalFolder` | Existing history and SAF-root tables |
 
-`MusicRepository` is the single entry point for library, playlist, favourite, history and download
-state queries. Local tracks keep their playlist/favourite/statistics row when a rescan marks the
-document missing; a later rescan restores it. `MusicPreferences` is `SharedPreferences`-backed and
-stores theme, audio quality, source priority/overrides, repeat mode, shuffle, download templates,
-download rules and the last queue snapshot. Secrets use `MusicAccountManager` / `SecureTokenStore`,
-not preferences.
+`MusicRepository` remains the compatibility entry point for the existing screens. The normalized
+library repositories live in `music/data/library`: `TrackRepository` (insert logical tracks,
+metadata sync, `mergeTracks`), `AudioFileRepository` (quality scoring and canonical file selection),
+`PlaylistRepository` (idempotent cross-reference operations) and `LibraryQueryRepository` (sorted
+song list, artist/genre grouping and detail queries). `Track.canonicalAudioFileId` is the
+authoritative canonical file; the legacy playback columns (`mediaUri`, `fileSize`, `mimeType`,
+`bitrateBps`) are mirrored from it while the current player still reads them.
+
+Local tracks keep their playlist/favourite/statistics row when a rescan marks the document missing;
+a later rescan restores it. `MusicPreferences` is `SharedPreferences`-backed and stores theme, audio
+quality, source priority/overrides, repeat mode, shuffle, download templates, download rules and
+the last queue snapshot. Secrets use `MusicAccountManager` / `SecureTokenStore`, not preferences.
 
 ## Playback
 
@@ -184,7 +196,7 @@ remote list or save it as a linked local playlist:
   manual entries are kept afterwards; a playlist follows the remote title until the user renames
   it locally. Existing songs keep their `addedAt`; removed remote entries are not deleted from
   the library, only from the playlist.
-- Room v3 stores `remoteKey` (unique), `remoteServiceId`, `remoteUrl`, `remoteName` and
+- Room v4 keeps `remoteKey` (unique), `remoteServiceId`, `remoteUrl`, `remoteName` and
   `lastSyncedAt` on `Playlist`, and `remoteManaged` on `PlaylistTrack`. `RoomSyncLocalStore` keeps
   `remoteManaged` while applying GitHub sync changes. Link metadata itself stays device-local and
   is not written to `pipemusic/library.json`.

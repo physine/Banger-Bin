@@ -4,26 +4,46 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         TrackEntity::class,
+        AudioFileEntity::class,
+        ArtistEntity::class,
+        TrackArtistEntity::class,
+        GenreEntity::class,
+        TrackGenreEntity::class,
+        AlbumEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         PlayHistoryEntity::class,
+        TrackStatsEntity::class,
+        DuplicateCandidateEntity::class,
+        MetadataProvenanceEntity::class,
         SearchHistoryEntity::class,
         LocalFolderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
+@TypeConverters(MusicTypeConverters::class)
 abstract class MusicDatabase : RoomDatabase() {
 
     abstract fun trackDao(): TrackDao
+    abstract fun audioFileDao(): AudioFileDao
+    abstract fun artistDao(): ArtistDao
+    abstract fun trackArtistDao(): TrackArtistDao
+    abstract fun genreDao(): GenreDao
+    abstract fun trackGenreDao(): TrackGenreDao
+    abstract fun albumDao(): AlbumDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun historyDao(): HistoryDao
+    abstract fun trackStatsDao(): TrackStatsDao
+    abstract fun metadataProvenanceDao(): MetadataProvenanceDao
+    abstract fun duplicateCandidateDao(): DuplicateCandidateDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun localFolderDao(): LocalFolderDao
 
@@ -93,13 +113,24 @@ abstract class MusicDatabase : RoomDatabase() {
             }
         }
 
+        /** Normalized tracks, audio files, artists, genres, albums and duplicate metadata. */
+        val MIGRATION_3_4: Migration = MusicMigrations.MIGRATION_3_4
+
+        /** Keeps the normalized stats table in sync with legacy writes to `music_tracks`. */
+        val TRACK_STATS_CALLBACK: RoomDatabase.Callback = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                MusicMigrations.createTrackStatsTriggers(db)
+            }
+        }
+
         fun getInstance(context: Context): MusicDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     MusicDatabase::class.java,
                     DATABASE_NAME
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addCallback(TRACK_STATS_CALLBACK)
                     .build()
                     .also { instance = it }
             }

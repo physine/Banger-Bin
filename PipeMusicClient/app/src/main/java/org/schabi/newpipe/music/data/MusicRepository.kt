@@ -18,6 +18,8 @@ import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.SearchHistoryEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.data.library.AudioFileRepository
+import org.schabi.newpipe.music.data.library.TrackRepository
 import org.schabi.newpipe.music.linked.LinkedPlaylistEntry
 import org.schabi.newpipe.music.linked.LinkedPlaylistMerge
 import java.io.File
@@ -38,6 +40,9 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     private val historyDao = db.historyDao()
     private val searchHistoryDao = db.searchHistoryDao()
     private val localFolderDao = db.localFolderDao()
+    private val audioFileDao = db.audioFileDao()
+    private val audioFileRepository = AudioFileRepository(db)
+    private val trackRepository = TrackRepository(db)
 
     val musicDir: File = File(appContext.filesDir, "music").apply { mkdirs() }
     val artworkDir: File = File(appContext.filesDir, "artwork").apply { mkdirs() }
@@ -103,7 +108,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
                     artworkUri = existing.artworkUri ?: thumbnailUrl
                 )
                 trackDao.update(updated)
-                return updated
+                return trackRepository.ensureNormalizedMetadata(updated)
             }
             return existing
         }
@@ -120,9 +125,9 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
             thumbnailUrl = thumbnailUrl,
             addedAt = System.currentTimeMillis()
         )
-        val id = trackDao.insertIgnore(inserted)
+        val id = trackRepository.insertTrack(inserted)
         return if (id > 0) {
-            inserted.copy(id = id)
+            trackDao.getById(id) ?: inserted.copy(id = id)
         } else {
             trackDao.findByIdentity(identity) ?: inserted
         }
@@ -132,7 +137,13 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
     suspend fun findStreamTrack(serviceId: Int, url: String): TrackEntity? =
         trackDao.findByIdentity(streamIdentity(serviceId, url))
 
-    suspend fun insertLocalTrack(track: TrackEntity): Long = trackDao.insertIgnore(track)
+    suspend fun insertLocalTrack(track: TrackEntity): Long {
+        val id = trackRepository.insertTrack(track)
+        if (id > 0) {
+            trackDao.getById(id)?.let { audioFileRepository.syncLegacyFile(it) }
+        }
+        return id
+    }
 
     /**
      * Updates a local row after a rescan without losing its id, playlists, favourite or statistics.
@@ -140,13 +151,14 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
      * user-owned documents are never touched by [deleteOwnedFile].
      */
     suspend fun replaceLocalTrack(existing: TrackEntity, updated: TrackEntity) {
-        trackDao.update(updated)
-        if (existing.mediaUri != updated.mediaUri) {
+        val normalized = trackRepository.ensureNormalizedMetadata(updated)
+        if (existing.mediaUri != normalized.mediaUri) {
             deleteOwnedFile(existing.mediaUri)
         }
-        if (existing.artworkUri != updated.artworkUri) {
+        if (existing.artworkUri != normalized.artworkUri) {
             deleteOwnedFile(existing.artworkUri)
         }
+        trackDao.getById(normalized.id)?.let { audioFileRepository.syncLegacyFile(it) }
     }
 
     /**
@@ -189,7 +201,20 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
      */
     suspend fun saveMergedTrack(track: TrackEntity): TrackEntity {
         val existing = trackDao.findByIdentity(track.identity)
-            ?: return track.copy(id = trackDao.insertIgnore(track))
+        if (existing == null) {
+            val id = trackRepository.insertTrack(track)
+            if (id > 0) {
+                val saved = trackDao.getById(id) ?: track.copy(id = id)
+                audioFileRepository.syncLegacyFile(saved)
+                return trackDao.getById(id) ?: saved
+            }
+            val raced = trackDao.findByIdentity(track.identity) ?: return track.copy(id = -1)
+            return updateMergedTrack(raced, track)
+        }
+        return updateMergedTrack(existing, track)
+    }
+
+    private suspend fun updateMergedTrack(existing: TrackEntity, track: TrackEntity): TrackEntity {
         if (existing.mediaUri != track.mediaUri) {
             deleteOwnedFile(existing.mediaUri)
         }
@@ -201,13 +226,18 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
             addedAt = existing.addedAt,
             lastPlayedAt = existing.lastPlayedAt,
             playCount = existing.playCount,
-            isFavorite = existing.isFavorite
+            isFavorite = existing.isFavorite,
+            canonicalAudioFileId = existing.canonicalAudioFileId,
+            createdAt = existing.createdAt.takeIf { it > 0 } ?: existing.addedAt
         )
-        trackDao.update(updated)
-        return updated
+        val normalized = trackRepository.ensureNormalizedMetadata(updated)
+        trackDao.getById(normalized.id)?.let { audioFileRepository.syncLegacyFile(it) }
+        return trackDao.getById(normalized.id) ?: normalized
     }
 
-    suspend fun updateTrack(track: TrackEntity) = trackDao.update(track)
+    suspend fun updateTrack(track: TrackEntity) {
+        trackRepository.ensureNormalizedMetadata(track)
+    }
 
     suspend fun findBySourceUri(uri: String): TrackEntity? = trackDao.findBySourceUri(uri)
 
@@ -232,7 +262,10 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         mime: String?,
         artwork: String?,
         bitrateBps: Int = 0
-    ) = trackDao.completeDownload(id, path, size, mime, artwork, bitrateBps.coerceAtLeast(0))
+    ) {
+        trackDao.completeDownload(id, path, size, mime, artwork, bitrateBps.coerceAtLeast(0))
+        trackDao.getById(id)?.let { audioFileRepository.syncLegacyFile(it) }
+    }
 
     suspend fun recordPlayed(track: TrackEntity) {
         val now = System.currentTimeMillis()
@@ -419,6 +452,7 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
             if (track.artworkUri != track.thumbnailUrl) {
                 deleteOwnedFile(track.artworkUri)
             }
+            audioFileDao.deleteForTrack(track.id)
             trackDao.update(
                 track.copy(
                     mediaUri = null,
@@ -428,7 +462,9 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
                     artworkUri = track.thumbnailUrl,
                     downloadState = DOWNLOAD_NONE,
                     downloadProgress = 0,
-                    downloadError = null
+                    downloadError = null,
+                    canonicalAudioFileId = null,
+                    updatedAt = System.currentTimeMillis()
                 )
             )
         }

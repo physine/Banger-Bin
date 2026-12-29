@@ -26,7 +26,9 @@ const val DOWNLOAD_FAILED = 4
         Index("addedAt"),
         Index("isFavorite"),
         Index("downloadState"),
-        Index("treeUri")
+        Index("treeUri"),
+        Index("albumId"),
+        Index("canonicalAudioFileId")
     ]
 )
 data class TrackEntity(
@@ -69,7 +71,19 @@ data class TrackEntity(
     /** Last modified time of the source document when it was indexed. */
     @ColumnInfo(defaultValue = "0") val sourceModifiedAt: Long = 0,
     /** Scan token of the last scan that saw this file, used to mark removed files. */
-    @ColumnInfo(defaultValue = "0") val lastScannedAt: Long = 0
+    @ColumnInfo(defaultValue = "0") val lastScannedAt: Long = 0,
+    /** Normalized [AlbumEntity] for [album]; null when no album metadata is known. */
+    val albumId: Long? = null,
+    /** Local lyrics file or lyrics provider URI. */
+    val lyricsUri: String? = null,
+    /** The chosen canonical physical audio file; playback uses this when present. */
+    val canonicalAudioFileId: Long? = null,
+    /** Confidence of the normalized metadata in the 0..1 range. */
+    @ColumnInfo(defaultValue = "0") val metadataConfidence: Float = 0f,
+    /** Creation time of the logical track (kept through merges and rescans). */
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis(),
+    /** Last metadata or library update time. */
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = System.currentTimeMillis()
 )
 
 /**
@@ -100,7 +114,13 @@ data class PlaylistEntity(
     /** Last remote title seen, so a manual local rename can be preserved during sync. */
     val remoteName: String? = null,
     /** Time of the last successful remote refresh; 0 for playlists that are not linked. */
-    @ColumnInfo(defaultValue = "0") val lastSyncedAt: Long = 0
+    @ColumnInfo(defaultValue = "0") val lastSyncedAt: Long = 0,
+    /** Optional explicit cover URI for the playlist. */
+    val coverUri: String? = null,
+    /** Smart playlists resolve their tracks from [rulesJson] at query time. */
+    @ColumnInfo(defaultValue = "0") val isSmart: Boolean = false,
+    /** JSON rules for a smart playlist; null for ordinary playlists. */
+    val rulesJson: String? = null
 )
 
 @Entity(
@@ -114,7 +134,9 @@ data class PlaylistTrackEntity(
     val position: Int,
     val addedAt: Long = System.currentTimeMillis(),
     /** True when this membership came from the linked remote playlist and must be refreshed. */
-    @ColumnInfo(defaultValue = "0") val remoteManaged: Boolean = false
+    @ColumnInfo(defaultValue = "0") val remoteManaged: Boolean = false,
+    /** Optional actor that added this membership (local user, sync, linked playlist). */
+    val addedBy: String? = null
 )
 
 @Entity(tableName = "music_play_history", indices = [Index("playedAt"), Index("trackId")])

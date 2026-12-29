@@ -57,8 +57,9 @@ English is the primary language of this repository. A Chinese companion document
 - An audio-only `MusicPlayerService` built on ExoPlayer 2.18.7 and `MediaSessionCompat`. It owns
   audio focus: another app's audio pauses it, and playback resumes after a transient interruption
   when focus returns.
-- A separate Room database for tracks, local folder roots, playlists, play history and search
-  history (v3, with explicit v1→v2 and v2→v3 migrations).
+- A separate Room database for logical tracks, physical audio files, artists, genres, albums,
+  playlists, stats, duplicate candidates, provenance, play history and search history (v4, with
+  explicit v1→v2, v2→v3 and v3→v4 migrations; no destructive fallback).
 - In-place local library scanning: user-selected SAF folders are indexed recursively without
   copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
   updates and missing-file handling are included.
@@ -170,6 +171,7 @@ PipeMusicClient/app/src/main/java/org/schabi/newpipe/music/
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, data layer, playback, workers, UI |
 | [docs/FEATURES.md](docs/FEATURES.md) | Screens, playback, downloads, import, themes |
 | [docs/LINKED_PLAYLISTS.md](docs/LINKED_PLAYLISTS.md) | Playlist links, linked-playlist sync, Room v3 migration and tests |
+| [docs/PHASE1_NORMALIZED_LIBRARY.md](docs/PHASE1_NORMALIZED_LIBRARY.md) | Room v4 track/audio-file split, repositories, quality scoring and dedupe merge |
 | [docs/FAQ.md](docs/FAQ.md) | Known limitations and troubleshooting |
 | [docs/RELEASE.md](docs/RELEASE.md) | Versioning, APK variants and publishing |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow, code style and pull requests |
