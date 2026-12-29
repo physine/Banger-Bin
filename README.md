@@ -8,6 +8,33 @@ video-oriented interface with a focused listening experience: search for music, 
 download tracks for offline use, add local folders in place, organize playlists, and personalize
 the interface with themes.
 
+## Overview
+
+Banger Bin is an audio-first Android music app for people who want one place to listen to,
+download and organise music without a subscription, an account, or a proprietary backend. It can
+stream from the services supported by PipeMusicExtractor or download tracks for offline listening,
+index local music files in place, and manage a library of artists, albums, genres, playlists,
+favourites and listening history. The **Discover** shelves use that local history to surface mixes
+and new songs, while a built-in command console adds optional text and voice control for playback,
+search, library editing, playlist/song CRUD and album downloads.
+
+The app is built on the NewPipe → PipePipe → PipeMusic extraction and playback pipeline, with the
+legacy video-oriented interface replaced by a single-activity Jetpack Compose shell: Home, Search,
+Your Library, Playlists, Profile, a persistent mini-player and a full-screen player. Playback runs
+through an audio-only ExoPlayer service with media notification and lock-screen controls. The design
+priorities are **local ownership** (your files, playlists and listening data remain on the phone),
+**offline-first playback** where possible, and **privacy by default**: Banger Bin operates no server,
+requires no account, has no social feed and never uploads audio. Optional network features such as
+DeepSeek enrichment/command planning, Deezer album metadata, Last.fm suggestions and fresh discovery
+ideas use the user's own keys where required and are only contacted when those features are used.
+
+Banger Bin remains an independent, open-source GPL-3.0 fork and is not affiliated with or endorsed
+by the NewPipe, PipePipe, PipeMusic, Spotify or Napster projects. The extraction engine and upstream
+copyright notices are retained; the application ID, package namespace and sync format keep the
+PipeMusic names for compatibility with the existing update channel. Behaviour of third-party music
+services can change over time, so streaming and download availability depends on the network,
+region and current upstream extractor support.
+
 ## Screenshots
 
 | Home | Full player |
