@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,6 +48,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +71,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -180,7 +183,6 @@ fun FullPlayer(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
         ) {
             Row(
@@ -415,87 +417,103 @@ fun FullPlayer(
                 DOWNLOADING, DOWNLOAD_QUEUED, DOWNLOAD_COMPLETED -> colors.primary
                 else -> null
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surfaceContainer.copy(alpha = 0.55f))
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surfaceContainer.copy(alpha = 0.62f),
+                tonalElevation = 0.dp
             ) {
-                PlayerAction(
-                    icon = Icons.Rounded.PlaylistAdd,
-                    label = stringResource(R.string.pm_action_add_to_playlist),
-                    onClick = onAddToPlaylist
-                )
-                // A part of a multi-part video can be downloaded on its own or together with
-                // other parts picked from the parts list, which also merges them.
-                var downloadMenu by remember { mutableStateOf(false) }
-                Box {
-                    PlayerAction(
-                        icon = downloadIcon,
-                        label = downloadLabel,
-                        tint = downloadTint,
-                        progress = if (downloadState == DOWNLOADING) {
-                            (downloadProgress / 100f).coerceIn(0f, 1f)
-                        } else {
-                            null
-                        },
-                        onClick = if (onParts != null) {
-                            { downloadMenu = true }
-                        } else {
-                            onDownload
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayerActionTile(
+                        icon = Icons.Rounded.PlaylistAdd,
+                        label = stringResource(R.string.pm_action_add_to_playlist),
+                        onClick = onAddToPlaylist,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (onParts != null) {
-                        DropdownMenu(
-                            expanded = downloadMenu,
-                            onDismissRequest = { downloadMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pm_download_this_part)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Download, contentDescription = null)
-                                },
-                                onClick = {
-                                    downloadMenu = false
-                                    onDownload()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pm_download_choose_parts)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.ViewList, contentDescription = null)
-                                },
-                                onClick = {
-                                    downloadMenu = false
-                                    onParts()
-                                }
-                            )
+                    ActionDivider()
+                    // A part of a multi-part video can be downloaded on its own or together with
+                    // other parts picked from the parts list, which also merges them.
+                    var downloadMenu by remember { mutableStateOf(false) }
+                    Box(modifier = Modifier.weight(1f)) {
+                        PlayerActionTile(
+                            icon = downloadIcon,
+                            label = downloadLabel,
+                            tint = downloadTint,
+                            progress = if (downloadState == DOWNLOADING) {
+                                (downloadProgress / 100f).coerceIn(0f, 1f)
+                            } else {
+                                null
+                            },
+                            onClick = if (onParts != null) {
+                                { downloadMenu = true }
+                            } else {
+                                onDownload
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (onParts != null) {
+                            DropdownMenu(
+                                expanded = downloadMenu,
+                                onDismissRequest = { downloadMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.pm_download_this_part)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Download, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        downloadMenu = false
+                                        onDownload()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.pm_download_choose_parts))
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.ViewList, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        downloadMenu = false
+                                        onParts()
+                                    }
+                                )
+                            }
                         }
                     }
-                }
-                if (onParts != null) {
-                    PlayerAction(
-                        icon = Icons.Rounded.ViewList,
-                        label = stringResource(R.string.pm_action_parts),
-                        onClick = onParts
+                    if (onParts != null) {
+                        ActionDivider()
+                        PlayerActionTile(
+                            icon = Icons.Rounded.ViewList,
+                            label = stringResource(R.string.pm_action_parts),
+                            onClick = onParts,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    ActionDivider()
+                    PlayerActionTile(
+                        icon = Icons.Rounded.Timer,
+                        label = stringResource(
+                            if (state.sleepTimerEndsAt > 0) R.string.pm_sleep_active
+                            else R.string.pm_sleep
+                        ),
+                        tint = if (state.sleepTimerEndsAt > 0) colors.primary else null,
+                        onClick = onSleep,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionDivider()
+                    PlayerActionTile(
+                        icon = Icons.Rounded.QueueMusic,
+                        label = stringResource(R.string.pm_action_queue),
+                        onClick = onQueue,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                PlayerAction(
-                    icon = Icons.Rounded.Timer,
-                    label = stringResource(
-                        if (state.sleepTimerEndsAt > 0) R.string.pm_sleep_active
-                        else R.string.pm_sleep
-                    ),
-                    tint = if (state.sleepTimerEndsAt > 0) colors.primary else null,
-                    onClick = onSleep
-                )
-                PlayerAction(
-                    icon = Icons.Rounded.QueueMusic,
-                    label = stringResource(R.string.pm_action_queue),
-                    onClick = onQueue
-                )
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -660,45 +678,74 @@ private fun averageTint(bitmap: Bitmap): Color {
 }
 
 @Composable
-private fun PlayerAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun PlayerActionTile(
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     tint: Color? = null,
     progress: Float? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val effectiveTint = tint ?: colors.onSurfaceVariant
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onClick) {
+    Column(
+        modifier = modifier
+            .height(84.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(effectiveTint.copy(alpha = if (tint != null) 0.16f else 0.08f)),
+            contentAlignment = Alignment.Center
+        ) {
             if (progress != null) {
-                Box(contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.size(26.dp),
-                        color = colors.primary,
-                        trackColor = colors.surfaceVariant,
-                        strokeWidth = 2.dp
-                    )
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = colors.primary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(30.dp),
+                    color = colors.primary,
+                    trackColor = colors.surfaceVariant,
+                    strokeWidth = 2.dp
+                )
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = colors.primary,
+                    modifier = Modifier.size(14.dp)
+                )
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = effectiveTint
+                    tint = effectiveTint,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = effectiveTint
+            fontWeight = FontWeight.Medium,
+            color = effectiveTint,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+private fun ActionDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(32.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+    )
 }

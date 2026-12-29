@@ -260,7 +260,7 @@ fun MusicApp(
         genreDetailId?.let { viewModel.genreDetail(it) } ?: flowOf(null)
     }
     val genreDetail by genreFlow.collectAsStateWithLifecycle(null)
-    val detailOpen = detailId != null || artistDetailId != null || genreDetailId != null
+
 
     fun showDownloadFeedback(feedback: DownloadFeedback) {
         scope.launch {
@@ -913,51 +913,110 @@ fun MusicApp(
                             )
                         }
                     }
-                }
 
-                if (!showPlayer) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        AnimatedVisibility(
-                            visible = player.hasTrack,
-                            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (detailOpen || favoritesOpen) {
-                                            Modifier.navigationBarsPadding()
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            ) {
-                                MiniPlayer(
-                                    state = player,
-                                    onOpen = { showPlayer = true },
-                                    onToggle = { MusicPlayerController.toggle(context) },
-                                    onPrevious = {
-                                        MusicPlayerController.previousTrack(context)
-                                    },
-                                    onNext = { MusicPlayerController.next(context) }
+                    // The full player lives inside the content area so the bottom navigation
+                    // stays visible and tappable while it is open.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showPlayer && player.hasTrack,
+                        modifier = Modifier.fillMaxSize(),
+                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                    ) {
+                        val partPosition = player.current?.let { track ->
+                            remember(track, player.queue, partCounts) {
+                                PartGroups.position(
+                                    track,
+                                    player.queue,
+                                    partCounts,
+                                    viewModel::supportsParts
                                 )
                             }
                         }
-                        if (!detailOpen && !favoritesOpen) {
-                            MusicBottomBar(
-                                selected = tab,
-                                onSelect = { selected ->
-                                    tab = selected
-                                    detailPlaylistId = null
-                                    artistDetailId = null
-                                    genreDetailId = null
-                                    favoritesOpen = false
+                        FullPlayer(
+                            state = player,
+                            gradient = ColorSchemeFactory.gradientColors(themeConfig),
+                            isFavorite = currentTrack?.isFavorite == true,
+                            isDownloaded = currentTrack?.let {
+                                it.type == org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL ||
+                                    it.downloadState ==
+                                    org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
+                            } == true,
+                            downloadState = currentDownloadState,
+                            downloadProgress = currentDownloadProgress,
+                            artworkTint = themeConfig.artworkTint,
+                            onClose = { showPlayer = false },
+                            onToggle = { MusicPlayerController.toggle(context) },
+                            onNext = { MusicPlayerController.next(context) },
+                            onPrevious = { MusicPlayerController.previous(context) },
+                            onSwipePrevious = { MusicPlayerController.previousTrack(context) },
+                            onSeek = { position -> MusicPlayerController.seekTo(context, position) },
+                            onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
+                            onShuffle = { MusicPlayerController.toggleShuffle(context) },
+                            onRepeat = {
+                                val next = when (player.repeatMode) {
+                                    PlaybackQueue.REPEAT_ALL -> PlaybackQueue.REPEAT_ONE
+                                    PlaybackQueue.REPEAT_ONE -> PlaybackQueue.REPEAT_OFF
+                                    else -> PlaybackQueue.REPEAT_ALL
                                 }
-                            )
-                        }
+                                MusicPlayerController.setRepeatMode(context, next)
+                            },
+                            onQueue = { showQueueSheet = true },
+                            onAddToPlaylist = {
+                                player.current?.let { addToPlaylistIds = listOf(it.id) }
+                            },
+                            onDownload = {
+                                currentTrack?.let {
+                                    requestDownload(PendingDownload.SingleTrack(it))
+                                }
+                            },
+                            onSleep = { showSleepSheet = true },
+                            partLabel = partPosition?.let { position ->
+                                if (position.count != null) {
+                                    stringResource(
+                                        R.string.pm_part_position,
+                                        position.number,
+                                        position.count
+                                    )
+                                } else {
+                                    stringResource(R.string.pm_part_number, position.number)
+                                }
+                            },
+                            onParts = player.current
+                                ?.takeIf { partPosition != null }
+                                ?.let { track -> { showParts(track) } }
+                        )
                     }
                 }
+
+                if (!showPlayer) {
+                    AnimatedVisibility(
+                        visible = player.hasTrack,
+                        modifier = Modifier.fillMaxWidth(),
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                    ) {
+                        MiniPlayer(
+                            state = player,
+                            onOpen = { showPlayer = true },
+                            onToggle = { MusicPlayerController.toggle(context) },
+                            onPrevious = {
+                                MusicPlayerController.previousTrack(context)
+                            },
+                            onNext = { MusicPlayerController.next(context) }
+                        )
+                    }
+                }
+                MusicBottomBar(
+                    selected = tab,
+                    onSelect = { selected ->
+                        tab = selected
+                        detailPlaylistId = null
+                        artistDetailId = null
+                        genreDetailId = null
+                        favoritesOpen = false
+                        showPlayer = false
+                    }
+                )
             }
         }
 
@@ -1065,69 +1124,8 @@ fun MusicApp(
             )
         }
 
-        AnimatedVisibility(
-            visible = showPlayer && player.hasTrack,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-        ) {
-            val partPosition = player.current?.let { track ->
-                remember(track, player.queue, partCounts) {
-                    PartGroups.position(track, player.queue, partCounts, viewModel::supportsParts)
-                }
-            }
-            FullPlayer(
-                state = player,
-                gradient = ColorSchemeFactory.gradientColors(themeConfig),
-                isFavorite = currentTrack?.isFavorite == true,
-                isDownloaded = currentTrack?.let {
-                    it.type == org.schabi.newpipe.music.data.db.TRACK_TYPE_LOCAL ||
-                        it.downloadState == org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
-                } == true,
-                downloadState = currentDownloadState,
-                downloadProgress = currentDownloadProgress,
-                artworkTint = themeConfig.artworkTint,
-                onClose = { showPlayer = false },
-                onToggle = { MusicPlayerController.toggle(context) },
-                onNext = { MusicPlayerController.next(context) },
-                onPrevious = { MusicPlayerController.previous(context) },
-                onSwipePrevious = { MusicPlayerController.previousTrack(context) },
-                onSeek = { position -> MusicPlayerController.seekTo(context, position) },
-                onToggleFavorite = { currentTrack?.let { viewModel.toggleFavorite(it) } },
-                onShuffle = { MusicPlayerController.toggleShuffle(context) },
-                onRepeat = {
-                    val next = when (player.repeatMode) {
-                        PlaybackQueue.REPEAT_ALL -> PlaybackQueue.REPEAT_ONE
-                        PlaybackQueue.REPEAT_ONE -> PlaybackQueue.REPEAT_OFF
-                        else -> PlaybackQueue.REPEAT_ALL
-                    }
-                    MusicPlayerController.setRepeatMode(context, next)
-                },
-                onQueue = { showQueueSheet = true },
-                onAddToPlaylist = {
-                    player.current?.let { addToPlaylistIds = listOf(it.id) }
-                },
-                onDownload = {
-                    currentTrack?.let {
-                        requestDownload(PendingDownload.SingleTrack(it))
-                    }
-                },
-                onSleep = { showSleepSheet = true },
-                partLabel = partPosition?.let { position ->
-                    if (position.count != null) {
-                        stringResource(R.string.pm_part_position, position.number, position.count)
-                    } else {
-                        stringResource(R.string.pm_part_number, position.number)
-                    }
-                },
-                onParts = player.current?.takeIf { partPosition != null }?.let { track ->
-                    { showParts(track) }
-                }
-            )
-        }
-
-        // Kept above the fullscreen player: the player fills the whole screen with an opaque
-        // background, so a snackbar drawn before it would be invisible (e.g. download feedback
-        // triggered from the fullscreen player itself).
+        // The bottom dock is persistent, so snackbars always sit above the nav bar (and the
+        // mini-player when it is showing).
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -1136,9 +1134,7 @@ fun MusicApp(
                 .padding(horizontal = 16.dp)
                 .padding(
                     bottom = when {
-                        showPlayer -> 20.dp
-                        (detailOpen || favoritesOpen) && player.hasTrack -> 78.dp
-                        detailOpen || favoritesOpen -> 16.dp
+                        showPlayer -> 78.dp
                         player.hasTrack -> 140.dp
                         else -> 78.dp
                     }
