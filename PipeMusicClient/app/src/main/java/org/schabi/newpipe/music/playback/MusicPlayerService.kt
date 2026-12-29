@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,6 +129,12 @@ class MusicPlayerService : Service(), Player.Listener {
                 false
             )
             addListener(this@MusicPlayerService)
+        }
+        player.volume = MusicGraph.preferences.appVolume.value.coerceIn(0f, 1f)
+        scope.launch {
+            MusicGraph.preferences.appVolume.collect { volume ->
+                player.volume = volume.coerceIn(0f, 1f)
+            }
         }
 
         session = MediaSessionCompat(this, "Banger Bin").apply {

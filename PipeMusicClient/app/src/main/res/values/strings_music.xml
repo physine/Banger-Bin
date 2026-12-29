@@ -641,4 +641,5 @@
     <string name="pm_command_open_playlist">Open playlist</string>
     <string name="pm_command_open_search">Open search</string>
     <string name="pm_command_open_library">Open library</string>
+    <string name="pm_app_volume">App volume</string>
 </resources>

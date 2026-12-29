@@ -95,6 +95,25 @@ class MusicPreferences(context: Context) {
     private val _preferredService = MutableStateFlow(prefs.getInt(KEY_SERVICE, 0))
     val preferredService: StateFlow<Int> = _preferredService.asStateFlow()
 
+    private val _appVolume = MutableStateFlow(
+        prefs.getFloat(KEY_APP_VOLUME, 1f).coerceIn(0f, 1f)
+    )
+    /** In-app playback gain, independent of the device's system media volume. */
+    val appVolume: StateFlow<Float> = _appVolume.asStateFlow()
+
+    fun setAppVolume(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_APP_VOLUME, clamped).apply()
+        _appVolume.value = clamped
+    }
+
+    fun appVolumeBeforeMute(): Float =
+        prefs.getFloat(KEY_APP_VOLUME_BEFORE_MUTE, 1f).coerceIn(0f, 1f)
+
+    fun setAppVolumeBeforeMute(value: Float) {
+        prefs.edit().putFloat(KEY_APP_VOLUME_BEFORE_MUTE, value.coerceIn(0f, 1f)).apply()
+    }
+
     private val _language = MutableStateFlow(
         prefs.getString(KEY_LANGUAGE, MusicLocale.SYSTEM) ?: MusicLocale.SYSTEM
     )
@@ -469,6 +488,8 @@ class MusicPreferences(context: Context) {
         const val KEY_DEEPSEEK_USAGE_MONTH = "deepseek_usage_month"
         const val KEY_DEEPSEEK_USAGE_TOKENS = "deepseek_usage_tokens"
         const val KEY_DEEPSEEK_LAST_ERROR = "deepseek_last_error"
+        const val KEY_APP_VOLUME = "app_volume"
+        const val KEY_APP_VOLUME_BEFORE_MUTE = "app_volume_before_mute"
         const val KEY_COMMAND_VOICE = "command_voice_enabled"
         const val KEY_COMMAND_AI = "command_ai_enabled"
         const val KEY_COMMAND_CONFIRM = "command_confirm_destructive"

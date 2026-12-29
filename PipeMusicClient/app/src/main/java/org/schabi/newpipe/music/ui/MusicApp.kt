@@ -166,6 +166,7 @@ fun MusicApp(
     val accountState by viewModel.accountState.collectAsStateWithLifecycle()
     val player by MusicPlayerController.state.collectAsStateWithLifecycle()
     val autoUpdateCheck by MusicGraph.preferences.autoUpdateCheck.collectAsStateWithLifecycle()
+    val appVolume by MusicGraph.preferences.appVolume.collectAsStateWithLifecycle()
     val groupParts by MusicGraph.preferences.groupParts.collectAsStateWithLifecycle()
     val deepseekEnabled by MusicGraph.preferences.deepseekEnabled.collectAsStateWithLifecycle()
     val deepseekModel by MusicGraph.preferences.deepseekModel.collectAsStateWithLifecycle()
@@ -1074,6 +1075,8 @@ fun MusicApp(
                                 }
                             },
                             onSleep = { showSleepSheet = true },
+                            appVolume = appVolume,
+                            onAppVolumeChange = { MusicGraph.preferences.setAppVolume(it) },
                             partLabel = partPosition?.let { position ->
                                 if (position.count != null) {
                                     stringResource(

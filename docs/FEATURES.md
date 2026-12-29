@@ -92,15 +92,19 @@ GitHub sync, supported services, open source licences and version information.
 
 ## Playback
 
-- Spotify-style now-playing bar directly above the bottom navigation: full-width charcoal strip
-  with artwork, title, artist/status, play/pause, next and a thin progress line. Tap to open the
-  full player. The quality badge lives in the full player. Swipe the bar left or right to change
-  song.
-- Full player shows large artwork, title, artist, a visible source/codec/bitrate (or Lossless)
-  badge, a draggable progress bar, shuffle, previous, play/pause, next and repeat, plus favourite,
-  add to playlist, download, queue and sleep timer. Swipe the artwork left to play the next song
-  or right to play the previous one; it follows the finger with a subtle scale/tilt, then slides
-  out or springs back.
+- Spotify-style now-playing bar directly above the bottom navigation: a taller full-width charcoal
+  strip with artwork, title, artist/status, a back/previous arrow, play/pause, next and a thick
+  progress line. Tap to open the full player. The quality badge lives in the full player. Swipe
+  the bar left or right to change song.
+- Full player shows large artwork, a back arrow, title, artist, a visible source/codec/bitrate (or
+  Lossless) badge, a draggable progress bar, larger shuffle/previous/play/next/repeat controls,
+  an **App volume** slider, plus favourite, add to playlist, download, queue and sleep timer.
+  Swipe the artwork left to play the next song or right to play the previous one; it follows the
+  finger with a subtle scale/tilt, then slides out or springs back.
+- **App volume** is a persisted ExoPlayer gain from 0–100%, independent of the device's system
+  media volume, so quiet listening is possible even when Android's minimum media volume is too
+  loud. It applies immediately during playback, survives service restarts, and is also controlled
+  by command phrases such as `volume 15`, `volume down`, `mute` and `unmute`.
 - The badge describes the audio actually selected: local files are inspected for their codec, and
   remote streams follow the same selection pipeline as ExoPlayer. Source priority in Profile sets
   the order used when a track is available from several sources (cross-source fan-out is a
@@ -385,7 +389,6 @@ trademarks are included, and Banger Bin is not affiliated with either service.
 | Notifications (Android 13+) | Playback controls and download progress |
 | Post notifications | Download and import progress |
 | Microphone (only when voice is used) | Android SpeechRecognizer dictation for the command sheet; requests permission at the mic button |
-| Modify audio settings | Command volume/mute controls |
 | Storage access framework folder access | Scanning an existing local library in place and, only when chosen, writing downloads into a folder you pick |
 
 The app never asks for broad read access to shared storage; local scan and download-folder access

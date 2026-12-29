@@ -218,6 +218,10 @@ artists not played, liked or text).
   playback position is throttled to roughly 500 ms so that the root layout does not recompose on
   every frame.
 - The queue is persisted; after a service restart the queue is restored in a paused state.
+- App volume is a persisted 0–1 preference applied to ExoPlayer's `player.volume` by the service,
+  independent of `AudioManager`/system media volume. The service collects the preference flow so
+  the full-player slider and voice `volume`/`mute` commands take effect immediately, and restores
+  the saved gain whenever the service starts.
 - Local playback goes through a URI (app-private file, in-place SAF document or a download saved in
   a user-picked tree). Local rows whose document is missing show an error instead of falling back
   to a remote URL. A local file that is no longer available is reported until its folder is

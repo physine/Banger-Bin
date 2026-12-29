@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +50,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import kotlin.math.max
+import kotlin.math.roundToInt
 import org.schabi.newpipe.R
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
@@ -118,7 +122,10 @@ fun FullPlayer(
     partLabel: String? = null,
     onParts: (() -> Unit)? = null,
     /** Swipe-right action; defaults to the previous button's behaviour. */
-    onSwipePrevious: (() -> Unit)? = null
+    onSwipePrevious: (() -> Unit)? = null,
+    /** In-app gain from 0..1, independent of the device's system media volume. */
+    appVolume: Float = 1f,
+    onAppVolumeChange: (Float) -> Unit = {}
 ) {
     val track = state.current ?: return
     val colors = MaterialTheme.colorScheme
@@ -395,7 +402,46 @@ fun FullPlayer(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(6.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.pm_app_volume),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VolumeDown,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Slider(
+                        value = appVolume.coerceIn(0f, 1f),
+                        onValueChange = onAppVolumeChange,
+                        valueRange = 0f..1f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "${(appVolume.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.width(34.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
             val downloadIcon = when {
                 downloadState == DOWNLOAD_FAILED -> Icons.Rounded.Refresh
                 downloadState == DOWNLOAD_COMPLETED || isDownloaded ->

@@ -91,7 +91,8 @@ English is the primary language of this repository. A Chinese companion document
   playlists are deduplicated by Track ID and can be undone. Command history is stored in Room;
   settings, including voice, AI parser and destructive-confirm toggles, live in the sheet.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
-  repeat-all, repeat-one and shuffle playback.
+  repeat-all, repeat-one and shuffle playback, plus a persisted in-app playback volume independent
+  of the device's system media volume.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,
   light/dark/system/AMOLED modes, Android 12+ dynamic color, artwork tinting and persistent
   preferences. Dark mode uses neutral black surfaces so every accent keeps the same shell.

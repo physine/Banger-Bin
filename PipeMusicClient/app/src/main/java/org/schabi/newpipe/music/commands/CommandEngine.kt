@@ -1,7 +1,6 @@
 package org.schabi.newpipe.music.commands
 
 import android.content.Context
-import android.media.AudioManager
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,6 +30,7 @@ import org.schabi.newpipe.music.playback.PlaybackQueue
 import org.schabi.newpipe.music.stream.AudioDownloadWorker
 import org.schabi.newpipe.music.stream.MusicSearchRepository
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Turns an allowlisted CommandPlan into existing Banger Bin actions. It never edits the codebase,
@@ -1894,36 +1894,33 @@ class CommandEngine(
     }
 
     private fun executeVolume(plan: CommandPlan): CommandOutcome {
-        val manager = context.getSystemService(AudioManager::class.java)
-            ?: return CommandOutcome("Volume control is unavailable on this device.")
-        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val current = preferences.appVolume.value
         val target = when {
             plan.params.volumePercent != null ->
-                (max * plan.params.volumePercent!!.coerceIn(0, 100) / 100f).toInt()
-                    .coerceIn(0, max)
+                plan.params.volumePercent!!.coerceIn(0, 100) / 100f
             plan.params.query.equals("up", ignoreCase = true) ->
-                (current + max / 10).coerceAtMost(max)
+                (current + 0.1f).coerceAtMost(1f)
             plan.params.query.equals("down", ignoreCase = true) ->
-                (current - max / 10).coerceAtLeast(0)
+                (current - 0.1f).coerceAtLeast(0f)
             else -> return CommandOutcome("Tell me a volume level from 0 to 100.")
         }
-        runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
-            .onFailure { return CommandOutcome("I couldn't change the volume.") }
-        return CommandOutcome("Volume set to ${(target * 100 / max)}%.")
+        preferences.setAppVolume(target)
+        return CommandOutcome(
+            "App volume set to ${(target * 100).roundToInt()}%."
+        )
     }
 
     private fun executeMute(plan: CommandPlan): CommandOutcome {
-        val manager = context.getSystemService(AudioManager::class.java)
-            ?: return CommandOutcome("Mute is unavailable on this device.")
         val mute = !plan.params.query.equals("off", ignoreCase = true)
-        runCatching {
-            manager.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE,
-                0
-            )
-        }.onFailure { return CommandOutcome("I couldn't change mute.") }
+        if (mute) {
+            val current = preferences.appVolume.value
+            if (current > 0f) {
+                preferences.setAppVolumeBeforeMute(current)
+            }
+            preferences.setAppVolume(0f)
+        } else {
+            preferences.setAppVolume(preferences.appVolumeBeforeMute().coerceIn(0.1f, 1f))
+        }
         return CommandOutcome(if (mute) "Muted." else "Unmuted.")
     }
 
