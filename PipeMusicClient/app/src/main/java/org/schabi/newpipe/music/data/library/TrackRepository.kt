@@ -6,6 +6,7 @@ import org.schabi.newpipe.music.data.db.ArtistEntity
 import org.schabi.newpipe.music.data.db.ArtistRole
 import org.schabi.newpipe.music.data.db.AudioFileEntity
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
+import org.schabi.newpipe.music.data.db.DuplicateStatus
 import org.schabi.newpipe.music.data.db.GenreEntity
 import org.schabi.newpipe.music.data.db.GenreSource
 import org.schabi.newpipe.music.data.db.MetadataProvenanceEntity
@@ -17,6 +18,7 @@ import org.schabi.newpipe.music.data.db.TrackArtistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.data.db.TrackGenreEntity
 import org.schabi.newpipe.music.data.db.TrackStatsEntity
+import org.schabi.newpipe.music.enrichment.DeepSeekTaxonomy
 import java.util.Locale
 
 /** Result summary for [TrackRepository.mergeTracks]. */
@@ -61,7 +63,13 @@ class TrackRepository(private val db: MusicDatabase) {
     ): Long = db.withTransaction {
         val now = System.currentTimeMillis()
         val createdAt = track.createdAt.takeIf { it > 0 } ?: now
-        val queued = track.copy(createdAt = createdAt, updatedAt = now)
+        val queued = track.copy(
+            createdAt = createdAt,
+            updatedAt = now,
+            rawTitle = track.rawTitle.ifBlank { track.title },
+            needsEnrichment = track.needsEnrichment &&
+                track.metadataSource != MetadataSource.MANUAL
+        )
         val id = trackDao.insertIgnore(queued)
         if (id <= 0) {
             return@withTransaction id
@@ -132,7 +140,10 @@ class TrackRepository(private val db: MusicDatabase) {
 
         val updated = track.copy(
             albumId = albumId,
-            metadataConfidence = if (track.metadataConfidence > 0f) {
+            rawTitle = track.rawTitle.ifBlank { track.title },
+            metadataConfidence = if (track.metadataConfidence > 0f ||
+                metadataSource == MetadataSource.DEEPSEEK
+            ) {
                 track.metadataConfidence
             } else {
                 confidence
@@ -253,6 +264,9 @@ class TrackRepository(private val db: MusicDatabase) {
             if (existing.any { it.source == GenreSource.MANUAL }) {
                 return@withTransaction
             }
+            if (trackDao.getById(trackId)?.metadataSource == MetadataSource.DEEPSEEK) {
+                return@withTransaction
+            }
             trackGenreDao.deleteForTrack(trackId)
             GenreNames.clean(names).forEach { name ->
                 val genreId = ensureGenre(name) ?: return@forEach
@@ -275,6 +289,9 @@ class TrackRepository(private val db: MusicDatabase) {
     ) {
         db.withTransaction {
             if (trackGenreDao.forTrack(trackId).any { it.source == GenreSource.MANUAL }) {
+                return@withTransaction
+            }
+            if (trackDao.getById(trackId)?.metadataSource == MetadataSource.DEEPSEEK) {
                 return@withTransaction
             }
             GenreNames.clean(names).forEach { name ->
@@ -478,6 +495,199 @@ class TrackRepository(private val db: MusicDatabase) {
             )
         }
 
+    /**
+     * Applies a batch of validated DeepSeek results in one Room transaction. Each track's fields,
+     * provenance, artist credits, genres and duplicate-review flags change together. Fully manual
+     * tracks and manually edited fields are left untouched.
+     *
+     * @return how many tracks were updated.
+     */
+    suspend fun applyDeepSeekEnrichments(
+        enrichments: List<TrackEnrichment>,
+        now: Long = System.currentTimeMillis()
+    ): Int = db.withTransaction {
+        var applied = 0
+        enrichments.forEach { enrichment ->
+            if (applyDeepSeekEnrichment(enrichment, now)) {
+                applied++
+            }
+        }
+        applied
+    }
+
+    private suspend fun applyDeepSeekEnrichment(
+        enrichment: TrackEnrichment,
+        now: Long
+    ): Boolean {
+        val track = trackDao.getById(enrichment.trackId) ?: return false
+        if (track.metadataSource == MetadataSource.MANUAL) {
+            return false
+        }
+        val manualTitle =
+            provenanceDao.get(track.id, FIELD_TITLE)?.source == MetadataSource.MANUAL
+        val manualArtist =
+            provenanceDao.get(track.id, FIELD_ARTIST)?.source == MetadataSource.MANUAL
+        val manualAlbum =
+            provenanceDao.get(track.id, FIELD_ALBUM)?.source == MetadataSource.MANUAL
+        val manualGenres =
+            trackGenreDao.forTrack(track.id).any { it.source == GenreSource.MANUAL }
+
+        val originalRawTitle = track.rawTitle.ifBlank { track.title }
+        val cleanTitle = enrichment.cleanTitle.trim()
+        val primaryArtist = enrichment.primaryArtist.trim()
+        val applyTitle = !manualTitle && cleanTitle.isNotEmpty()
+        val applyArtist = !manualArtist && primaryArtist.isNotEmpty()
+        val applyAlbum = !manualAlbum && enrichment.album != null
+        val album = enrichment.album?.trim()?.takeIf { it.isNotEmpty() }
+        val updated = track.copy(
+            rawTitle = originalRawTitle,
+            cleanTitle = if (applyTitle) cleanTitle else track.cleanTitle,
+            title = if (applyTitle) cleanTitle else track.title,
+            primaryArtistName = if (applyArtist) primaryArtist else track.primaryArtistName,
+            artist = if (applyArtist) primaryArtist else track.artist,
+            uploaderOrLabel = enrichment.uploaderOrLabel?.trim()?.takeIf { it.isNotEmpty() }
+                ?: track.uploaderOrLabel,
+            album = if (applyAlbum && album != null) album else track.album,
+            year = if (!manualAlbum && enrichment.year != null) {
+                enrichment.year
+            } else {
+                track.year
+            },
+            versionTagsJson = VersionTagJson.encode(enrichment.versionTags),
+            metadataSource = MetadataSource.DEEPSEEK,
+            metadataConfidence = enrichment.confidence.coerceIn(0f, 1f),
+            enrichedAt = now,
+            needsReview = enrichment.needsReview,
+            needsEnrichment = false,
+            updatedAt = now
+        )
+        var saved = ensureNormalizedMetadata(updated, MetadataSource.DEEPSEEK)
+        if (applyArtist) {
+            replaceArtistCredits(track.id, primaryArtist, enrichment.featuredArtists)
+        }
+        if (!manualGenres) {
+            replaceGenresWithDeepSeek(track.id, enrichment.genres, enrichment.confidence)
+        }
+        if (applyTitle) {
+            setProvenance(
+                track.id,
+                FIELD_TITLE,
+                MetadataSource.DEEPSEEK,
+                enrichment.confidence,
+                now
+            )
+        }
+        if (applyArtist) {
+            setProvenance(
+                track.id,
+                FIELD_ARTIST,
+                MetadataSource.DEEPSEEK,
+                enrichment.confidence,
+                now
+            )
+        }
+        if (applyAlbum) {
+            setProvenance(
+                track.id,
+                FIELD_ALBUM,
+                MetadataSource.DEEPSEEK,
+                enrichment.confidence,
+                now
+            )
+        }
+        val versionMismatch = flagVersionMismatchCandidates(track.id, saved.versionTagsJson)
+        if (versionMismatch) {
+            saved = saved.copy(needsReview = true, updatedAt = now)
+            trackDao.update(saved)
+        }
+        return true
+    }
+
+    private suspend fun replaceArtistCredits(
+        trackId: Long,
+        primaryArtist: String,
+        featuredArtists: List<String>
+    ) {
+        val primaryId = ensureArtist(primaryArtist) ?: return
+        trackArtistDao.deleteForTrack(trackId)
+        trackArtistDao.insert(
+            TrackArtistEntity(
+                trackId = trackId,
+                artistId = primaryId,
+                role = ArtistRole.PRIMARY,
+                position = 0
+            )
+        )
+        val seen = hashSetOf(primaryId)
+        var position = 1
+        featuredArtists.forEach { name ->
+            val artistId = ensureArtist(name) ?: return@forEach
+            if (seen.add(artistId)) {
+                trackArtistDao.insert(
+                    TrackArtistEntity(
+                        trackId = trackId,
+                        artistId = artistId,
+                        role = ArtistRole.FEATURED,
+                        position = position++
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun replaceGenresWithDeepSeek(
+        trackId: Long,
+        genres: List<String>,
+        confidence: Float
+    ) {
+        val canonical = genres
+            .mapNotNull { DeepSeekTaxonomy.canonicalGenre(it) }
+            .distinct()
+            .take(DeepSeekTaxonomy.MAX_GENRES)
+            .ifEmpty { listOf(DeepSeekTaxonomy.UNCLASSIFIED) }
+        trackGenreDao.deleteForTrack(trackId)
+        canonical.forEach { name ->
+            val genreId = ensureGenre(name) ?: return@forEach
+            trackGenreDao.insert(
+                TrackGenreEntity(
+                    trackId = trackId,
+                    genreId = genreId,
+                    source = GenreSource.DEEPSEEK,
+                    confidence = confidence.coerceIn(0f, 1f)
+                )
+            )
+        }
+    }
+
+    /**
+     * Re-opens version-mismatched duplicate candidates for review. Different version tags must
+     * never be auto-merged; this method does not merge anything, it only marks PENDING.
+     */
+    private suspend fun flagVersionMismatchCandidates(
+        trackId: Long,
+        versionTagsJson: String
+    ): Boolean {
+        var mismatch = false
+        duplicateCandidateDao.forTrack(trackId).forEach { candidate ->
+            if (candidate.status == DuplicateStatus.MERGED) {
+                return@forEach
+            }
+            val otherId = if (candidate.trackIdA == trackId) {
+                candidate.trackIdB
+            } else {
+                candidate.trackIdA
+            }
+            val other = trackDao.getById(otherId) ?: return@forEach
+            if (!VersionTagJson.same(versionTagsJson, other.versionTagsJson)) {
+                mismatch = true
+                if (candidate.status != DuplicateStatus.PENDING) {
+                    duplicateCandidateDao.setStatus(candidate.id, DuplicateStatus.PENDING)
+                }
+            }
+        }
+        return mismatch
+    }
+
     private suspend fun mergePlaylists(
         keepTrackId: Long,
         duplicateTrackId: Long,
@@ -632,7 +842,8 @@ class TrackRepository(private val db: MusicDatabase) {
     }
 
     private fun genreSourceRank(source: GenreSource): Int = when (source) {
-        GenreSource.MANUAL -> 5
+        GenreSource.MANUAL -> 6
+        GenreSource.DEEPSEEK -> 5
         GenreSource.EMBEDDED -> 4
         GenreSource.EXTRACTOR -> 3
         GenreSource.FILENAME -> 2
@@ -641,6 +852,7 @@ class TrackRepository(private val db: MusicDatabase) {
 
     private fun confidenceFor(source: MetadataSource): Float = when (source) {
         MetadataSource.MANUAL -> 1.0f
+        MetadataSource.DEEPSEEK -> 0.85f
         MetadataSource.EMBEDDED -> 0.8f
         MetadataSource.EXTRACTOR -> 0.6f
         MetadataSource.FILENAME -> 0.4f

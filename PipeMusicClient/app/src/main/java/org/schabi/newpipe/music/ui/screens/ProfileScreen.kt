@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
@@ -107,6 +108,7 @@ fun ProfileScreen(
     onDeleteAll: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
+    onOpenMetadataSettings: () -> Unit,
     onLanguageChange: (String) -> Unit,
     onLogin: (MusicAccountService) -> Unit,
     onLogout: (MusicAccountService) -> Unit,
@@ -338,6 +340,12 @@ fun ProfileScreen(
                     title = stringResource(R.string.pm_download_settings_title),
                     subtitle = stringResource(R.string.pm_download_paths_sub),
                     onClick = onOpenDownloadSettings
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = stringResource(R.string.pm_metadata_settings_title),
+                    subtitle = stringResource(R.string.pm_metadata_settings_sub),
+                    onClick = onOpenMetadataSettings
                 )
                 SettingsRow(
                     icon = Icons.Rounded.Sort,

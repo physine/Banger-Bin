@@ -57,6 +57,27 @@ interface TrackDao {
     @Query("SELECT * FROM music_tracks WHERE identity = :identity LIMIT 1")
     suspend fun findByIdentity(identity: String): TrackEntity?
 
+    /**
+     * Tracks waiting for DeepSeek metadata enrichment, in stable id order. Tracks marked fully
+     * manual are excluded. Paging by [lastId] prevents a missing API result from being retried in
+     * the same worker run.
+     */
+    @Query(
+        "SELECT * FROM music_tracks WHERE needsEnrichment = 1 " +
+            "AND (metadataSource IS NULL OR metadataSource != 'MANUAL') " +
+            "AND id > :lastId ORDER BY id ASC LIMIT :limit"
+    )
+    suspend fun getTracksNeedingEnrichmentAfter(lastId: Long, limit: Int): List<TrackEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM music_tracks WHERE needsEnrichment = 1 " +
+            "AND (metadataSource IS NULL OR metadataSource != 'MANUAL')"
+    )
+    fun observeNeedsEnrichmentCount(): Flow<Int>
+
+    @Query("UPDATE music_tracks SET needsEnrichment = 0 WHERE id = :id")
+    suspend fun markEnrichmentDone(id: Long)
+
     @Query("SELECT * FROM music_tracks WHERE serviceId = :serviceId AND remoteUrl = :url LIMIT 1")
     suspend fun findRemote(serviceId: Int, url: String): TrackEntity?
 

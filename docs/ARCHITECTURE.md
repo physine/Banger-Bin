@@ -56,17 +56,19 @@ flowchart LR
 `MusicDatabase` is a standalone Room database (`pipemusic.db`, schema exported under
 `PipeMusicClient/app/schemas/`) that is intentionally separate from the legacy NewPipe database.
 This avoids migrations against upstream entities at the cost of a small amount of duplicated
-metadata. It is currently at version 4; `MIGRATION_1_2` adds the in-place scan fields and the
-local-folder table, `MIGRATION_2_3` adds the remote-playlist link fields, and `MIGRATION_3_4`
+metadata. It is currently at version 5; `MIGRATION_1_2` adds the in-place scan fields and the
+local-folder table, `MIGRATION_2_3` adds the remote-playlist link fields, `MIGRATION_3_4`
 separates physical `AudioFile` rows from logical tracks and backfills normalized artists, albums,
-play statistics, metadata provenance and duplicate candidates. No migration uses destructive
-fallback.
+play statistics, metadata provenance and duplicate candidates, and `MIGRATION_4_5` adds the
+DeepSeek enrichment columns, the pending-work index and the `metadata_enrichment_cache` table.
+No migration uses destructive fallback.
 
 Entities:
 
 | Entity | Purpose |
 | --- | --- |
-| `Track` (`music_tracks`) | Logical song metadata, favourite/play/download compatibility mirrors, normalized `albumId`, `canonicalAudioFileId`, `metadataConfidence` and timestamps. The legacy `id` column is the logical trackId |
+| `Track` (`music_tracks`) | Logical song metadata, favourite/play/download compatibility mirrors, normalized `albumId`, `canonicalAudioFileId`, `metadataConfidence`, DeepSeek enrichment fields (`rawTitle`, `cleanTitle`, `primaryArtistName`, `uploaderOrLabel`, `year`, `versionTagsJson`, `metadataSource`, `enrichedAt`, `needsReview`, `needsEnrichment`) and timestamps. The legacy `id` column is the logical trackId |
+| `MetadataEnrichmentCache` | Input-hash keyed DeepSeek result JSON with model name and creation time; prevents paying for the same input twice |
 | `AudioFile` | Physical file on disk: URI/path, source, codec/bitrate/sample-rate/channels, lossless flag, SHA-256, acoustic fingerprint, duration, quality score, availability/quarantine flags |
 | `Artist`, `TrackArtist` | Normalized artists and ordered PRIMARY/FEATURED many-to-many links |
 | `Genre`, `TrackGenre` | Normalized genres with provenance and confidence |
@@ -74,7 +76,7 @@ Entities:
 | `Playlist`, `PlaylistTrack` | Playlists and ordered cross-references. Membership only references Track IDs; deleting a membership never touches an AudioFile |
 | `TrackStats` | Normalized playCount/lastPlayedAt/liked/skipCount; kept in sync with legacy writes by SQLite triggers |
 | `DuplicateCandidate` | Potential duplicate pairs with similarity, match reason and status; retained as an audit row after a merge |
-| `MetadataProvenance` | Per-track/per-field source and confidence (MANUAL > EMBEDDED > EXTRACTOR > FILENAME > ML_PREDICTED) |
+| `MetadataProvenance` | Per-track/per-field source and confidence (MANUAL > DEEPSEEK > EMBEDDED > EXTRACTOR > FILENAME > ML_PREDICTED) |
 | `PlayHistory`, `SearchHistory`, `LocalFolder` | Existing history and SAF-root tables |
 
 `MusicRepository` remains the compatibility entry point for the existing screens. The normalized
@@ -91,6 +93,29 @@ Local tracks keep their playlist/favourite/statistics row when a rescan marks th
 a later rescan restores it. `MusicPreferences` is `SharedPreferences`-backed and stores theme, audio
 quality, source priority/overrides, repeat mode, shuffle, download templates, download rules and
 the last queue snapshot. Secrets use `MusicAccountManager` / `SecureTokenStore`, not preferences.
+
+### DeepSeek metadata enrichment
+
+The enrichment package (`music/enrichment`) owns a text-only DeepSeek client, a pure prompt
+builder (the exact system prompt plus the canonical whitelists and output schema), a local noise
+pre-filter, a cache-key builder, a strict response parser/validator and `DeepSeekTagWorker`.
+`DeepSeekClient` posts chat-completions requests with the configured model at temperature 0.1 and
+`response_format: json_object`; 429/5xx and network errors use exponential backoff, and coroutine
+cancellation cancels the in-flight call. It never logs the API key.
+
+`DeepSeekTagWorker` runs through WorkManager on Wi-Fi (periodic runs also prefer charging), finds
+pending tracks with `needsEnrichment = 1` (excluding fully manual tracks), applies local skip
+rules, reuses `MetadataEnrichmentCache` rows, batches up to 30 uncached records, validates the
+response, and writes the track plus artist and genre cross-references in a Room transaction.
+`TrackRepository.applyDeepSeekEnrichments` enforces field-level manual precedence, writes only
+canonical whitelist genres/version tags, records field provenance, and re-opens any
+version-mismatched duplicate candidate as PENDING. The worker respects cancellation and the
+monthly token cap, leaving pending flags intact on offline/disabled/cap-stop runs.
+
+The API key is encrypted with an Android Keystore AES-GCM key in `DeepSeekKeyStore` (the same
+local-ciphertext model as the GitHub sync store), while model, cap, monthly usage and last error
+live in `MusicPreferences`. Settings and the "Enrich now" trigger are in
+`ui/screens/MetadataEnrichmentScreen.kt`; the pending count is observed from Room.
 
 ## Playback
 

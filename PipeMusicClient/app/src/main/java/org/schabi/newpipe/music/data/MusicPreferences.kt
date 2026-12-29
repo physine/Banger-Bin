@@ -12,6 +12,8 @@ import org.schabi.newpipe.music.download.DownloadRuleKeys
 import org.schabi.newpipe.music.download.DownloadRuleResolver
 import org.schabi.newpipe.music.quality.PlaybackSource
 import org.schabi.newpipe.music.quality.SourcePriorityResolver
+import java.util.Calendar
+import java.util.Locale
 
 data class ThemeConfig(
     val presetId: String = "emerald",
@@ -323,7 +325,90 @@ class MusicPreferences(context: Context) {
         prefs.edit().remove(KEY_QUEUE).apply()
     }
 
+    // ---- DeepSeek metadata enrichment ----
+
+    private val _deepseekEnabled = MutableStateFlow(prefs.getBoolean(KEY_DEEPSEEK_ENABLED, false))
+    val deepseekEnabled: StateFlow<Boolean> = _deepseekEnabled.asStateFlow()
+
+    fun setDeepseekEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEEPSEEK_ENABLED, enabled).apply()
+        _deepseekEnabled.value = enabled
+    }
+
+    private val _deepseekModel = MutableStateFlow(
+        prefs.getString(KEY_DEEPSEEK_MODEL, DEFAULT_DEEPSEEK_MODEL)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_DEEPSEEK_MODEL
+    )
+    val deepseekModel: StateFlow<String> = _deepseekModel.asStateFlow()
+
+    fun setDeepseekModel(model: String) {
+        val clean = model.trim().ifEmpty { DEFAULT_DEEPSEEK_MODEL }
+        prefs.edit().putString(KEY_DEEPSEEK_MODEL, clean).apply()
+        _deepseekModel.value = clean
+    }
+
+    private val _deepseekMonthlyTokenCap = MutableStateFlow(
+        prefs.getLong(KEY_DEEPSEEK_MONTHLY_CAP, DEFAULT_DEEPSEEK_MONTHLY_TOKEN_CAP)
+    )
+    val deepseekMonthlyTokenCap: StateFlow<Long> = _deepseekMonthlyTokenCap.asStateFlow()
+
+    fun setDeepseekMonthlyTokenCap(cap: Long) {
+        val clean = cap.coerceAtLeast(0L)
+        prefs.edit().putLong(KEY_DEEPSEEK_MONTHLY_CAP, clean).apply()
+        _deepseekMonthlyTokenCap.value = clean
+    }
+
+    private val _deepseekTokensUsed = MutableStateFlow(deepseekTokensUsedThisMonth())
+    val deepseekTokensUsed: StateFlow<Long> = _deepseekTokensUsed.asStateFlow()
+
+    /** Tokens consumed in the current calendar month; resets automatically at month rollover. */
+    fun deepseekTokensUsedThisMonth(now: Long = System.currentTimeMillis()): Long {
+        val month = monthKey(now)
+        if (prefs.getString(KEY_DEEPSEEK_USAGE_MONTH, null) != month) {
+            return 0L
+        }
+        return prefs.getLong(KEY_DEEPSEEK_USAGE_TOKENS, 0L).coerceAtLeast(0L)
+    }
+
+    fun addDeepseekTokens(tokens: Long, now: Long = System.currentTimeMillis()) {
+        val month = monthKey(now)
+        val current = deepseekTokensUsedThisMonth(now)
+        val total = current + tokens.coerceAtLeast(0L)
+        prefs.edit()
+            .putString(KEY_DEEPSEEK_USAGE_MONTH, month)
+            .putLong(KEY_DEEPSEEK_USAGE_TOKENS, total)
+            .apply()
+        _deepseekTokensUsed.value = if (month == monthKey()) total else 0L
+    }
+
+    private val _deepseekLastError = MutableStateFlow(
+        prefs.getString(KEY_DEEPSEEK_LAST_ERROR, null)
+    )
+    val deepseekLastError: StateFlow<String?> = _deepseekLastError.asStateFlow()
+
+    fun setDeepseekLastError(message: String?) {
+        if (message == null) {
+            prefs.edit().remove(KEY_DEEPSEEK_LAST_ERROR).apply()
+        } else {
+            prefs.edit().putString(KEY_DEEPSEEK_LAST_ERROR, message).apply()
+        }
+        _deepseekLastError.value = message
+    }
+
+    private fun monthKey(now: Long = System.currentTimeMillis()): String {
+        val calendar = Calendar.getInstance()
+        calendar.timeInMillis = now
+        return String.format(
+            Locale.ROOT,
+            "%04d-%02d",
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1
+        )
+    }
+
     private companion object {
+        const val DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+        const val DEFAULT_DEEPSEEK_MONTHLY_TOKEN_CAP = 200_000L
         const val KEY_PRESET = "theme_preset"
         const val KEY_SOURCE_PRIORITY = "source_priority"
         const val KEY_AUDIO_TEMPLATE = "download_audio_template"
@@ -346,5 +431,11 @@ class MusicPreferences(context: Context) {
         const val KEY_SKIPPED_UPDATE = "skipped_update_version"
         const val KEY_GROUP_PARTS = "group_parts"
         const val KEY_ONBOARDING_DONE = "onboarding_done"
+        const val KEY_DEEPSEEK_ENABLED = "deepseek_enabled"
+        const val KEY_DEEPSEEK_MODEL = "deepseek_model"
+        const val KEY_DEEPSEEK_MONTHLY_CAP = "deepseek_monthly_token_cap"
+        const val KEY_DEEPSEEK_USAGE_MONTH = "deepseek_usage_month"
+        const val KEY_DEEPSEEK_USAGE_TOKENS = "deepseek_usage_tokens"
+        const val KEY_DEEPSEEK_LAST_ERROR = "deepseek_last_error"
     }
 }

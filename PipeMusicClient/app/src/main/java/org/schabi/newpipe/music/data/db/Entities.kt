@@ -28,7 +28,8 @@ const val DOWNLOAD_FAILED = 4
         Index("downloadState"),
         Index("treeUri"),
         Index("albumId"),
-        Index("canonicalAudioFileId")
+        Index("canonicalAudioFileId"),
+        Index("needsEnrichment")
     ]
 )
 data class TrackEntity(
@@ -83,7 +84,27 @@ data class TrackEntity(
     /** Creation time of the logical track (kept through merges and rescans). */
     @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis(),
     /** Last metadata or library update time. */
-    @ColumnInfo(defaultValue = "0") val updatedAt: Long = System.currentTimeMillis()
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = System.currentTimeMillis(),
+    /** Source title exactly as supplied by the service or file tag, before any cleaning. */
+    @ColumnInfo(defaultValue = "''") val rawTitle: String = "",
+    /** DeepSeek-cleaned display title; null until the track has been enriched. */
+    val cleanTitle: String? = null,
+    /** Primary artist extracted by DeepSeek; null until enriched. */
+    val primaryArtistName: String? = null,
+    /** Uploader, channel or label associated with the source. */
+    val uploaderOrLabel: String? = null,
+    /** Release year inferred by DeepSeek when confident. */
+    val year: Int? = null,
+    /** Canonical version tags (slowed, remix, live...) serialized as a JSON array. */
+    @ColumnInfo(defaultValue = "'[]'") val versionTagsJson: String = "[]",
+    /** Track-level provenance of the last automatic metadata enrichment. */
+    val metadataSource: MetadataSource? = null,
+    /** Time of the last successful DeepSeek enrichment; 0 when never enriched. */
+    @ColumnInfo(defaultValue = "0") val enrichedAt: Long = 0,
+    /** A human should review the enrichment (low confidence or invalid output). */
+    @ColumnInfo(defaultValue = "0") val needsReview: Boolean = false,
+    /** True while the track is waiting for DeepSeek metadata enrichment. */
+    @ColumnInfo(defaultValue = "1") val needsEnrichment: Boolean = true
 )
 
 /**

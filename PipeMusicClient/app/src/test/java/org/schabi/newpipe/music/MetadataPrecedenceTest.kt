@@ -10,6 +10,7 @@ class MetadataPrecedenceTest {
     @Test
     fun manualOutranksAllDerivedSources() {
         val sources = listOf(
+            MetadataSource.DEEPSEEK,
             MetadataSource.EMBEDDED,
             MetadataSource.EXTRACTOR,
             MetadataSource.FILENAME,
@@ -30,9 +31,10 @@ class MetadataPrecedenceTest {
     }
 
     @Test
-    fun declaredSourceOrderIsManualEmbeddedExtractorFilenameMl() {
+    fun declaredSourceOrderIsManualDeepSeekEmbeddedExtractorFilenameMl() {
         val order = listOf(
             MetadataSource.MANUAL,
+            MetadataSource.DEEPSEEK,
             MetadataSource.EMBEDDED,
             MetadataSource.EXTRACTOR,
             MetadataSource.FILENAME,

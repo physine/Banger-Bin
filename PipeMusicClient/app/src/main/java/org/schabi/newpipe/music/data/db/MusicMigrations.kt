@@ -20,6 +20,57 @@ object MusicMigrations {
         }
     }
 
+    /**
+     * Adds the DeepSeek enrichment columns, the per-input result cache and the pending-work index.
+     * Existing titles become the preserved raw titles, so no metadata is lost and every track is
+     * queued for its first enrichment.
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addEnrichmentColumns(db)
+            createEnrichmentCache(db)
+            db.execSQL(
+                "UPDATE `music_tracks` SET `rawTitle` = `title` WHERE `rawTitle` = ''"
+            )
+        }
+    }
+
+    private fun addEnrichmentColumns(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `music_tracks` ADD COLUMN `rawTitle` TEXT NOT NULL DEFAULT ''"
+        )
+        db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `cleanTitle` TEXT")
+        db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `primaryArtistName` TEXT")
+        db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `uploaderOrLabel` TEXT")
+        db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `year` INTEGER")
+        db.execSQL(
+            "ALTER TABLE `music_tracks` ADD COLUMN `versionTagsJson` TEXT NOT NULL DEFAULT '[]'"
+        )
+        db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `metadataSource` TEXT")
+        db.execSQL(
+            "ALTER TABLE `music_tracks` ADD COLUMN `enrichedAt` INTEGER NOT NULL DEFAULT 0"
+        )
+        db.execSQL(
+            "ALTER TABLE `music_tracks` ADD COLUMN `needsReview` INTEGER NOT NULL DEFAULT 0"
+        )
+        db.execSQL(
+            "ALTER TABLE `music_tracks` ADD COLUMN `needsEnrichment` INTEGER NOT NULL DEFAULT 1"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_music_tracks_needsEnrichment` " +
+                "ON `music_tracks` (`needsEnrichment`)"
+        )
+    }
+
+    private fun createEnrichmentCache(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `metadata_enrichment_cache` (" +
+                "`inputHash` TEXT NOT NULL, `responseJson` TEXT NOT NULL, " +
+                "`modelUsed` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`inputHash`))"
+        )
+    }
+
     private fun addLibraryColumns(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `albumId` INTEGER")
         db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `lyricsUri` TEXT")

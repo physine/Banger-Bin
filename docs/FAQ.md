@@ -70,6 +70,18 @@ or Add songs), the genre chip row is contextual: it only offers genres attached 
 listing, plus **All genres**. Pick one to filter the list; Play all and Shuffle then act on the
 filtered songs. If none of those songs have genre labels, the row reads **No genres in this list**.
 
+### Can DeepSeek clean up messy titles, artists and genres?
+
+Yes, optionally. Open Profile → **Metadata enrichment**, save a DeepSeek API key, choose the model
+(default `deepseek-chat`) and a monthly token cap, then enable it. The app sends batches of text
+metadata only — titles, uploaders, durations, sources and optional embedded tags. It never sends
+audio, file paths, cookies or stream URLs. Cleaned titles, primary/featured artists, whitelist
+genres, version tags and optional album/year are written back; the original title is kept as
+`rawTitle`. Results are cached by input hash so the same input is not paid for twice, and manual
+edits always win. Tracks with low confidence or invalid genre output are marked for review. The key
+is encrypted with the device keystore and is never shown or logged. Background work prefers Wi-Fi
+and charging, and **Enrich now** runs on Wi-Fi when you choose.
+
 ### Where are downloads saved?
 
 By default under the app-private `files/music` directory, using the audio template in

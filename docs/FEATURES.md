@@ -172,6 +172,47 @@ several devices are merged; songs added anywhere are kept and songs removed anyw
 Only online songs are synced: downloads and imported files stay on the device. The token is
 stored encrypted on the device and only sent to GitHub; “Disconnect” removes it.
 
+## Metadata enrichment
+
+Profile → **Metadata enrichment** connects an optional DeepSeek API key for text-only metadata
+cleanup. The screen stores the key encrypted with the device keystore (it is never shown again or
+logged), lets you choose the model (default `deepseek-chat`) and set a monthly token cap, and shows
+the tokens used this month plus the number of songs waiting. The toggle and **Enrich now** button
+schedule a WorkManager job only when a key is saved; background runs prefer Wi-Fi and charging,
+while Enrich now only needs Wi-Fi. Disabling keeps pending songs queued for later.
+
+A run sends batches of up to 30 text records (track id, title, uploader, duration, source, optional
+embedded tags) to the DeepSeek chat-completions API with temperature 0.1 and JSON output. Audio,
+file paths, cookies and stream URLs are never sent. The response is validated before anything is
+written:
+
+- Titles are cleaned and the original is preserved in `rawTitle`; uploader noise such as VEVO,
+  “- Topic”, Official Video/Audio, Lyrics, HD and Remastered is stripped locally before batching.
+- Primary and featured artists are written to the normalized artist tables and the legacy display
+  artist; featured artists are stored as FEATURED cross-references.
+- Genres are restricted to the canonical whitelist (Pop, Rock, Indie, Alternative, Hip-Hop, UK Rap,
+  Drill, Trap, R&B, Soul, Electronic, House, Techno, Drum & Bass, Dubstep, Lo-Fi, Ambient, Jazz,
+  Classical, Metal, Punk, Folk, Acoustic, Country, Reggae, Latin, Afrobeat, Soundtrack,
+  Spoken/Podcast, Unclassified). Empty or invalid output falls back to **Unclassified**.
+- Mix descriptors go only into the version-tag array (Slowed, Reverb, Slowed + Reverb, Remix, Live,
+  Acoustic, Instrumental, Karaoke, Cover, Sped Up, Extended, Radio Edit, Demo, Lo-Fi, Edit);
+  normalized, deduplicated and never duplicated into genres.
+- Album and year are written only when the model returns them; low confidence (< 0.6), missing
+  required fields, invalid genres or excess values set **needsReview**.
+- Local file year tags are read into the embedded-tag input when present; a null album/year from
+  the model preserves the existing stored value instead of erasing it.
+- Manually edited fields and manual genres always win. A fully manual track (`metadataSource =
+  MANUAL`) is skipped entirely.
+- Each input's result is cached by SHA-256 of the normalized title, uploader, duration, source and
+  embedded-tag hash, so the same input is not paid for twice. Cached results are revalidated and
+  applied without an API call, and identical inputs inside one batch are sent only once with the
+  result applied to every matching song.
+- If duplicate candidates exist, differing version-tag arrays leave the candidate PENDING for
+  review instead of auto-merging.
+- HTTP 429/5xx and network failures retry with exponential backoff; WorkManager retries later on
+  network/charging constraints. Offline, disabled or cap-reached runs leave raw metadata and
+  pending flags untouched.
+
 ## Storage and backup
 
 In-place local library files are never copied: the library stores document URIs and small cached
@@ -199,7 +240,7 @@ trademarks are included, and Banger Bin is not affiliated with either service.
 
 | Permission | Why |
 | --- | --- |
-| Internet | Search, streaming and downloads |
+| Internet | Search, streaming, downloads and optional DeepSeek metadata enrichment |
 | Foreground service / media playback | Background playback and the media notification |
 | Notifications (Android 13+) | Playback controls and download progress |
 | Post notifications | Download and import progress |

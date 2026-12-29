@@ -9,6 +9,7 @@ import org.schabi.newpipe.music.data.library.AudioFileRepository
 import org.schabi.newpipe.music.data.library.LibraryQueryRepository
 import org.schabi.newpipe.music.data.library.PlaylistRepository
 import org.schabi.newpipe.music.data.library.TrackRepository
+import org.schabi.newpipe.music.enrichment.DeepSeekKeyStore
 import org.schabi.newpipe.music.linked.LinkedPlaylistSyncer
 import org.schabi.newpipe.music.stream.MusicSearchRepository
 import org.schabi.newpipe.music.sync.GitHubSyncManager
@@ -40,6 +41,8 @@ object MusicGraph {
         private set
     lateinit var accounts: MusicAccountManager
         private set
+    lateinit var deepseekKeys: DeepSeekKeyStore
+        private set
     lateinit var sync: GitHubSyncManager
         private set
     lateinit var linkedPlaylists: LinkedPlaylistSyncer
@@ -63,6 +66,7 @@ object MusicGraph {
             preferences = MusicPreferences(appContext)
             search = MusicSearchRepository(appContext)
             accounts = MusicAccountManager(appContext)
+            deepseekKeys = DeepSeekKeyStore(appContext)
             sync = GitHubSyncManager(appContext, database, repository)
             linkedPlaylists = LinkedPlaylistSyncer(appContext, search, repository)
             initialized = true

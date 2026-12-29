@@ -337,6 +337,22 @@ interface MetadataProvenanceDao {
 }
 
 @Dao
+interface MetadataEnrichmentCacheDao {
+
+    @Query("SELECT * FROM metadata_enrichment_cache WHERE inputHash = :inputHash")
+    suspend fun get(inputHash: String): MetadataEnrichmentCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entry: MetadataEnrichmentCacheEntity)
+
+    @Query("DELETE FROM metadata_enrichment_cache WHERE inputHash = :inputHash")
+    suspend fun delete(inputHash: String)
+
+    @Query("DELETE FROM metadata_enrichment_cache")
+    suspend fun clear()
+}
+
+@Dao
 interface DuplicateCandidateDao {
 
     @Insert

@@ -37,8 +37,9 @@ class MusicTypeConverters {
     fun stringToDuplicateStatus(value: String): DuplicateStatus = DuplicateStatus.valueOf(value)
 
     @TypeConverter
-    fun metadataSourceToString(value: MetadataSource): String = value.name
+    fun metadataSourceToString(value: MetadataSource?): String? = value?.name
 
     @TypeConverter
-    fun stringToMetadataSource(value: String): MetadataSource = MetadataSource.valueOf(value)
+    fun stringToMetadataSource(value: String?): MetadataSource? =
+        value?.let { MetadataSource.valueOf(it) }
 }

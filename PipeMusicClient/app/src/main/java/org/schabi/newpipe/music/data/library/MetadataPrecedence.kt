@@ -10,7 +10,7 @@ data class MetadataChoice(
 )
 
 /**
- * Pure precedence policy: MANUAL > EMBEDDED > EXTRACTOR > FILENAME > ML_PREDICTED.
+ * Pure precedence policy: MANUAL > DEEPSEEK > EMBEDDED > EXTRACTOR > FILENAME > ML_PREDICTED.
  * A missing value never wins over a present one; equal precedence keeps the surviving track's
  * value. Callers persist the returned provenance alongside the field.
  */

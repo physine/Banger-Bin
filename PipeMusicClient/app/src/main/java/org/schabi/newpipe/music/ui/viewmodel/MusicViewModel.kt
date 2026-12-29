@@ -163,6 +163,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val genresByTrack: StateFlow<Map<Long, List<String>>> =
         MusicGraph.library.observeGenreNamesByTrack()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val pendingEnrichment: StateFlow<Int> =
+        MusicGraph.database.trackDao().observeNeedsEnrichmentCount()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), 0)
     val stats = repository.stats.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),

@@ -10,6 +10,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
 import org.schabi.newpipe.music.data.db.LocalFolderEntity
+import org.schabi.newpipe.music.data.db.MetadataSource
 import org.schabi.newpipe.music.data.db.MusicDatabase
 import org.schabi.newpipe.music.data.db.PlayHistoryEntity
 import org.schabi.newpipe.music.data.db.PlaylistEntity
@@ -98,20 +99,43 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         val identity = streamIdentity(serviceId, url)
         val newAlbum = album?.takeIf { it.isNotBlank() }
         trackDao.findByIdentity(identity)?.let { existing ->
-            if (existing.title != title ||
+            val sourceTitle = title.trim()
+            val currentRawTitle = existing.rawTitle.ifBlank { existing.title }
+            val rawTitleChanged = sourceTitle.isNotEmpty() && sourceTitle != currentRawTitle
+            val manual = existing.metadataSource == MetadataSource.MANUAL
+            val enriched = existing.metadataSource == MetadataSource.DEEPSEEK ||
+                !existing.cleanTitle.isNullOrBlank()
+            val reset = rawTitleChanged && !manual
+            val preserve = !reset && (manual || enriched)
+            if (rawTitleChanged || !preserve &&
+                (artist.isNotBlank() && artist != existing.artist ||
+                    newAlbum != null && newAlbum != existing.album) ||
                 existing.artworkUri == null && thumbnailUrl != null ||
-                newAlbum != null && existing.album != newAlbum
+                durationMs > 0 && durationMs != existing.durationMs
             ) {
                 val updated = existing.copy(
-                    title = title,
-                    album = newAlbum ?: existing.album,
-                    artist = artist.ifBlank { existing.artist },
+                    rawTitle = if (sourceTitle.isNotEmpty()) sourceTitle else existing.rawTitle,
+                    title = if (preserve) existing.title else sourceTitle.ifEmpty { existing.title },
+                    cleanTitle = if (preserve) existing.cleanTitle else null,
+                    primaryArtistName = if (preserve) existing.primaryArtistName else null,
+                    artist = if (preserve) existing.artist else artist.ifBlank { existing.artist },
+                    album = if (preserve) existing.album else (newAlbum ?: existing.album),
+                    uploaderOrLabel = if (preserve) existing.uploaderOrLabel else null,
+                    year = if (preserve) existing.year else null,
+                    versionTagsJson = if (preserve) existing.versionTagsJson else "[]",
+                    metadataSource = if (preserve) existing.metadataSource else null,
+                    enrichedAt = if (preserve) existing.enrichedAt else 0,
+                    needsReview = if (preserve) existing.needsReview else false,
+                    needsEnrichment = if (preserve) existing.needsEnrichment else true,
+                    metadataConfidence = if (preserve) existing.metadataConfidence else 0f,
                     durationMs = if (durationMs > 0) durationMs else existing.durationMs,
                     thumbnailUrl = thumbnailUrl ?: existing.thumbnailUrl,
                     artworkUri = existing.artworkUri ?: thumbnailUrl
                 )
-                trackDao.update(updated)
-                return trackRepository.ensureNormalizedMetadata(updated)
+                if (updated != existing) {
+                    trackDao.update(updated)
+                    return trackRepository.ensureNormalizedMetadata(updated)
+                }
             }
             return existing
         }
@@ -154,7 +178,39 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
      * user-owned documents are never touched by [deleteOwnedFile].
      */
     suspend fun replaceLocalTrack(existing: TrackEntity, updated: TrackEntity) {
-        val normalized = trackRepository.ensureNormalizedMetadata(updated)
+        val sourceTitle = updated.title.trim()
+        val currentRawTitle = existing.rawTitle.ifBlank { existing.title }
+        val rawTitleChanged = sourceTitle.isNotEmpty() && sourceTitle != currentRawTitle
+        val manual = existing.metadataSource == MetadataSource.MANUAL
+        val enriched = existing.metadataSource == MetadataSource.DEEPSEEK ||
+            !existing.cleanTitle.isNullOrBlank()
+        val reset = rawTitleChanged && !manual
+        val preserve = !reset && (manual || enriched)
+        val merged = updated.copy(
+            id = existing.id,
+            rawTitle = if (sourceTitle.isNotEmpty()) sourceTitle else updated.rawTitle.ifBlank { updated.title },
+            title = if (preserve) existing.title else updated.title,
+            cleanTitle = if (preserve) existing.cleanTitle else null,
+            primaryArtistName = if (preserve) existing.primaryArtistName else null,
+            artist = if (preserve) existing.artist else updated.artist,
+            album = if (preserve) existing.album else updated.album,
+            uploaderOrLabel = if (preserve) existing.uploaderOrLabel else updated.uploaderOrLabel,
+            year = if (preserve) existing.year else updated.year,
+            versionTagsJson = if (preserve) existing.versionTagsJson else updated.versionTagsJson,
+            metadataSource = if (preserve) existing.metadataSource else updated.metadataSource,
+            enrichedAt = if (preserve) existing.enrichedAt else updated.enrichedAt,
+            needsReview = if (preserve) existing.needsReview else updated.needsReview,
+            needsEnrichment = if (preserve) existing.needsEnrichment else updated.needsEnrichment,
+            metadataConfidence = if (preserve) existing.metadataConfidence else updated.metadataConfidence,
+            addedAt = existing.addedAt,
+            lastPlayedAt = existing.lastPlayedAt,
+            playCount = existing.playCount,
+            isFavorite = existing.isFavorite,
+            canonicalAudioFileId = existing.canonicalAudioFileId ?: updated.canonicalAudioFileId,
+            lyricsUri = existing.lyricsUri ?: updated.lyricsUri,
+            createdAt = existing.createdAt.takeIf { it > 0 } ?: existing.addedAt
+        )
+        val normalized = trackRepository.ensureNormalizedMetadata(merged)
         if (existing.mediaUri != normalized.mediaUri) {
             deleteOwnedFile(existing.mediaUri)
         }
@@ -224,13 +280,36 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
         if (existing.artworkUri != track.artworkUri) {
             deleteOwnedFile(existing.artworkUri)
         }
+        val sourceTitle = track.title.trim()
+        val currentRawTitle = existing.rawTitle.ifBlank { existing.title }
+        val rawTitleChanged = sourceTitle.isNotEmpty() && sourceTitle != currentRawTitle
+        val manual = existing.metadataSource == MetadataSource.MANUAL
+        val enriched = existing.metadataSource == MetadataSource.DEEPSEEK ||
+            !existing.cleanTitle.isNullOrBlank()
+        val reset = rawTitleChanged && !manual
+        val preserve = !reset && (manual || enriched)
         val updated = track.copy(
             id = existing.id,
+            rawTitle = if (sourceTitle.isNotEmpty()) sourceTitle else track.rawTitle.ifBlank { track.title },
+            title = if (preserve) existing.title else track.title,
+            cleanTitle = if (preserve) existing.cleanTitle else null,
+            primaryArtistName = if (preserve) existing.primaryArtistName else null,
+            artist = if (preserve) existing.artist else track.artist,
+            album = if (preserve) existing.album else track.album,
+            uploaderOrLabel = if (preserve) existing.uploaderOrLabel else track.uploaderOrLabel,
+            year = if (preserve) existing.year else track.year,
+            versionTagsJson = if (preserve) existing.versionTagsJson else track.versionTagsJson,
+            metadataSource = if (preserve) existing.metadataSource else track.metadataSource,
+            enrichedAt = if (preserve) existing.enrichedAt else track.enrichedAt,
+            needsReview = if (preserve) existing.needsReview else track.needsReview,
+            needsEnrichment = if (preserve) existing.needsEnrichment else track.needsEnrichment,
+            metadataConfidence = if (preserve) existing.metadataConfidence else track.metadataConfidence,
             addedAt = existing.addedAt,
             lastPlayedAt = existing.lastPlayedAt,
             playCount = existing.playCount,
             isFavorite = existing.isFavorite,
-            canonicalAudioFileId = existing.canonicalAudioFileId,
+            canonicalAudioFileId = existing.canonicalAudioFileId ?: track.canonicalAudioFileId,
+            lyricsUri = existing.lyricsUri ?: track.lyricsUri,
             createdAt = existing.createdAt.takeIf { it > 0 } ?: existing.addedAt
         )
         val normalized = trackRepository.ensureNormalizedMetadata(updated)

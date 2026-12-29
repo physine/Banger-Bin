@@ -23,10 +23,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackStatsEntity::class,
         DuplicateCandidateEntity::class,
         MetadataProvenanceEntity::class,
+        MetadataEnrichmentCacheEntity::class,
         SearchHistoryEntity::class,
         LocalFolderEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(MusicTypeConverters::class)
@@ -43,6 +44,7 @@ abstract class MusicDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun trackStatsDao(): TrackStatsDao
     abstract fun metadataProvenanceDao(): MetadataProvenanceDao
+    abstract fun metadataEnrichmentCacheDao(): MetadataEnrichmentCacheDao
     abstract fun duplicateCandidateDao(): DuplicateCandidateDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun localFolderDao(): LocalFolderDao
@@ -116,6 +118,9 @@ abstract class MusicDatabase : RoomDatabase() {
         /** Normalized tracks, audio files, artists, genres, albums and duplicate metadata. */
         val MIGRATION_3_4: Migration = MusicMigrations.MIGRATION_3_4
 
+        /** DeepSeek enrichment columns and the metadata enrichment cache. */
+        val MIGRATION_4_5: Migration = MusicMigrations.MIGRATION_4_5
+
         /** Keeps the normalized stats table in sync with legacy writes to `music_tracks`. */
         val TRACK_STATS_CALLBACK: RoomDatabase.Callback = object : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -129,7 +134,7 @@ abstract class MusicDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicDatabase::class.java,
                     DATABASE_NAME
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(TRACK_STATS_CALLBACK)
                     .build()
                     .also { instance = it }

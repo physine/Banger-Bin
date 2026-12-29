@@ -425,7 +425,8 @@ class LocalImportWorker(
             fileSize = item.size ?: 0L,
             mimeType = item.mimeType,
             newArtworkPath = newArtwork,
-            genres = GenreNames.parse(metadata.genre)
+            genres = GenreNames.parse(metadata.genre),
+            year = metadata.year
         )
     }
 
@@ -453,7 +454,8 @@ class LocalImportWorker(
         bitrateBps = bitrateBps,
         isMissing = false,
         sourceModifiedAt = item.lastModified,
-        lastScannedAt = scanToken
+        lastScannedAt = scanToken,
+        year = year
     )
 
     private fun saveArtwork(sourceUri: String, bytes: ByteArray?): String? {
@@ -544,7 +546,8 @@ class LocalImportWorker(
         val fileSize: Long,
         val mimeType: String?,
         val newArtworkPath: String?,
-        val genres: List<String>
+        val genres: List<String>,
+        val year: Int?
     )
 
     companion object {

@@ -10,7 +10,7 @@ import org.schabi.newpipe.music.quality.PlaybackSource
 enum class ArtistRole { PRIMARY, FEATURED }
 
 /** Where a genre assignment came from; manual edits outrank derived genres. */
-enum class GenreSource { EMBEDDED, EXTRACTOR, FILENAME, ML_PREDICTED, MANUAL }
+enum class GenreSource { EMBEDDED, EXTRACTOR, FILENAME, ML_PREDICTED, MANUAL, DEEPSEEK }
 
 /** Why a pair of tracks was proposed as duplicates. */
 enum class MatchReason { FINGERPRINT_EXACT, EMBEDDING_NEAR, METADATA_ONLY }
@@ -19,11 +19,13 @@ enum class MatchReason { FINGERPRINT_EXACT, EMBEDDING_NEAR, METADATA_ONLY }
 enum class DuplicateStatus { PENDING, KEEP_BOTH, MERGED, IGNORED }
 
 /**
- * Provenance of a single metadata field. The declaration order is the merge precedence used by
- * [org.schabi.newpipe.music.data.library.TrackRepository.mergeTracks].
+ * Provenance of a single metadata field. The precedence values drive
+ * [org.schabi.newpipe.music.data.library.TrackRepository.mergeTracks]; manual edits outrank every
+ * automatic source and DeepSeek-cleaned metadata outranks local tags, extractors and ML guesses.
  */
 enum class MetadataSource(val precedence: Int) {
-    MANUAL(5),
+    MANUAL(6),
+    DEEPSEEK(5),
     EMBEDDED(4),
     EXTRACTOR(3),
     FILENAME(2),
@@ -233,4 +235,17 @@ data class MetadataProvenanceEntity(
     val source: MetadataSource,
     val confidence: Float = 0f,
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * Per-input DeepSeek result cache. The hash covers the text metadata sent to the API, so the same
+ * input is never charged twice. The raw result JSON is kept so validation can be improved without
+ * another API call.
+ */
+@Entity(tableName = "metadata_enrichment_cache")
+data class MetadataEnrichmentCacheEntity(
+    @PrimaryKey val inputHash: String,
+    val responseJson: String,
+    val modelUsed: String,
+    val createdAt: Long
 )

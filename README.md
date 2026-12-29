@@ -58,8 +58,9 @@ English is the primary language of this repository. A Chinese companion document
   audio focus: another app's audio pauses it, and playback resumes after a transient interruption
   when focus returns.
 - A separate Room database for logical tracks, physical audio files, artists, genres, albums,
-  playlists, stats, duplicate candidates, provenance, play history and search history (v4, with
-  explicit v1→v2, v2→v3 and v3→v4 migrations; no destructive fallback).
+  playlists, stats, duplicate candidates, provenance, play history, search history and the
+  DeepSeek result cache (v5, with explicit v1→v2, v2→v3, v3→v4 and v4→v5 migrations; no
+  destructive fallback).
 - In-place local library scanning: user-selected SAF folders are indexed recursively without
   copying audio into app storage. Metadata, embedded artwork, folder hierarchy, rescan, incremental
   updates and missing-file handling are included.
@@ -67,6 +68,10 @@ English is the primary language of this repository. A Chinese companion document
   pages showing tracks, albums, top artists and Play all / Shuffle. Every song listing also has a
   genre chip row limited to the genres present in that list, filtering the visible songs. Genres
   are read from local and service tags and can be edited from any song's ⋮ menu.
+- Optional DeepSeek metadata enrichment: Profile → Metadata enrichment takes an API key, model and
+  monthly token cap. It cleans titles and uploader noise, extracts primary/featured artists and
+  canonical whitelist genres, puts mix descriptors into version tags, caches every paid result by
+  input hash and respects manual edits. Only text is sent; audio never leaves the phone.
 - Playlist management, favorites, recently played, recently added, queue editing, sequential,
   repeat-all, repeat-one and shuffle playback.
 - Nine preset themes (Emerald is the default for new installs), custom accent color,

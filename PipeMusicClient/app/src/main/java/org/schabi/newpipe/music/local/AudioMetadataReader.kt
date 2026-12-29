@@ -17,7 +17,9 @@ data class AudioMetadata(
     /** Bitrate from the file's metadata in bits per second, 0 when unavailable. */
     val bitrateBps: Int = 0,
     /** Raw genre tag (possibly a list separated by commas or semicolons), or null. */
-    val genre: String? = null
+    val genre: String? = null,
+    /** Year from the file's embedded tags, when it is a plausible four-digit year. */
+    val year: Int? = null
 )
 
 object AudioMetadataReader {
@@ -85,6 +87,8 @@ object AudioMetadataReader {
             } else {
                 null
             }
+            val year = parseYear(retriever.text(MediaMetadataRetriever.METADATA_KEY_YEAR))
+                ?: parseYear(retriever.text(MediaMetadataRetriever.METADATA_KEY_DATE))
             val picture = runCatching { retriever.embeddedPicture }.getOrNull()
             AudioMetadata(
                 title = title,
@@ -93,7 +97,8 @@ object AudioMetadataReader {
                 durationMs = duration,
                 artwork = picture?.takeIf { it.isNotEmpty() },
                 bitrateBps = bitrate.coerceAtLeast(0),
-                genre = genre
+                genre = genre,
+                year = year
             )
         } catch (error: Exception) {
             Log.w(TAG, "Could not read metadata from $label (${error.javaClass.simpleName})")
@@ -112,6 +117,11 @@ object AudioMetadataReader {
 
     private fun MediaMetadataRetriever.text(key: Int): String? =
         extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun parseYear(value: String?): Int? {
+        val match = Regex("\\b(\\d{4})\\b").find(value ?: return null) ?: return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it in 1000..2100 }
+    }
 
     fun isValidImage(bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) {

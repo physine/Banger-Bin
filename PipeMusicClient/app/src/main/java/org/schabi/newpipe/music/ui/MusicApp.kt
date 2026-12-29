@@ -57,6 +57,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.download.DownloadRuleKeys
+import org.schabi.newpipe.music.enrichment.DeepSeekTagWorker
 import org.schabi.newpipe.music.playback.MusicPlayerController
 import org.schabi.newpipe.music.playback.PlaybackQueue
 import org.schabi.newpipe.music.stream.PartGroups
@@ -80,6 +81,7 @@ import org.schabi.newpipe.music.ui.screens.GenreDetailScreen
 import org.schabi.newpipe.music.ui.screens.HomeScreen
 import org.schabi.newpipe.music.ui.screens.LibraryFilter
 import org.schabi.newpipe.music.ui.screens.LibraryScreen
+import org.schabi.newpipe.music.ui.screens.MetadataEnrichmentScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistDetailScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistsScreen
 import org.schabi.newpipe.music.ui.screens.ProfileScreen
@@ -156,6 +158,15 @@ fun MusicApp(
     val player by MusicPlayerController.state.collectAsStateWithLifecycle()
     val autoUpdateCheck by MusicGraph.preferences.autoUpdateCheck.collectAsStateWithLifecycle()
     val groupParts by MusicGraph.preferences.groupParts.collectAsStateWithLifecycle()
+    val deepseekEnabled by MusicGraph.preferences.deepseekEnabled.collectAsStateWithLifecycle()
+    val deepseekModel by MusicGraph.preferences.deepseekModel.collectAsStateWithLifecycle()
+    val deepseekMonthlyTokenCap by MusicGraph.preferences.deepseekMonthlyTokenCap
+        .collectAsStateWithLifecycle()
+    val deepseekTokensUsed by MusicGraph.preferences.deepseekTokensUsed
+        .collectAsStateWithLifecycle()
+    val deepseekLastError by MusicGraph.preferences.deepseekLastError
+        .collectAsStateWithLifecycle()
+    val pendingEnrichment by viewModel.pendingEnrichment.collectAsStateWithLifecycle()
     val partCounts by viewModel.partCounts.collectAsStateWithLifecycle()
     val showParts: (TrackEntity) -> Unit = { track ->
         track.remoteUrl?.let { url ->
@@ -193,6 +204,10 @@ fun MusicApp(
     var showSleepSheet by remember { mutableStateOf(false) }
     var showDownloadsSheet by remember { mutableStateOf(false) }
     var showDownloadSettings by rememberSaveable { mutableStateOf(false) }
+    var showMetadataSettings by rememberSaveable { mutableStateOf(false) }
+    var deepseekKeyPresent by remember {
+        mutableStateOf(MusicGraph.deepseekKeys.read() != null)
+    }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var showSyncScreen by rememberSaveable { mutableStateOf(false) }
     var syncingLinkedPlaylistIds by remember { mutableStateOf(setOf<Long>()) }
@@ -473,6 +488,9 @@ fun MusicApp(
     }
     BackHandler(enabled = showDownloadSettings) {
         showDownloadSettings = false
+    }
+    BackHandler(enabled = showMetadataSettings) {
+        showMetadataSettings = false
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -808,6 +826,7 @@ fun MusicApp(
                                 },
                                 onOpenDownloads = { showDownloadsSheet = true },
                                 onOpenDownloadSettings = { showDownloadSettings = true },
+                                onOpenMetadataSettings = { showMetadataSettings = true },
                                 onLanguageChange = onLanguageChange,
                                 onLogin = { service -> launchLogin(service) },
                                 onLogout = { service ->
@@ -918,6 +937,51 @@ fun MusicApp(
                     MusicGraph.preferences.setDownloadRule(key, template)
                 },
                 onDismiss = { showDownloadSettings = false }
+            )
+        }
+
+        if (showMetadataSettings) {
+            MetadataEnrichmentScreen(
+                enabled = deepseekEnabled,
+                keyPresent = deepseekKeyPresent,
+                model = deepseekModel,
+                monthlyTokenCap = deepseekMonthlyTokenCap,
+                tokensUsed = deepseekTokensUsed,
+                pendingCount = pendingEnrichment,
+                lastError = deepseekLastError,
+                onEnabledChange = { enabled ->
+                    MusicGraph.preferences.setDeepseekEnabled(enabled)
+                    if (enabled) {
+                        DeepSeekTagWorker.scheduleIfEnabled(context.applicationContext)
+                    } else {
+                        DeepSeekTagWorker.cancel(context.applicationContext)
+                    }
+                },
+                onSaveKey = { key ->
+                    val saved = MusicGraph.deepseekKeys.write(key)
+                    if (saved) {
+                        deepseekKeyPresent = true
+                        MusicGraph.preferences.setDeepseekLastError(null)
+                        if (deepseekEnabled) {
+                            DeepSeekTagWorker.scheduleIfEnabled(context.applicationContext)
+                        }
+                    }
+                    saved
+                },
+                onClearKey = {
+                    MusicGraph.deepseekKeys.clear()
+                    deepseekKeyPresent = false
+                    MusicGraph.preferences.setDeepseekLastError(null)
+                    DeepSeekTagWorker.cancel(context.applicationContext)
+                },
+                onModelChange = { model -> MusicGraph.preferences.setDeepseekModel(model) },
+                onCapChange = { cap -> MusicGraph.preferences.setDeepseekMonthlyTokenCap(cap) },
+                onEnrichNow = {
+                    if (deepseekEnabled && deepseekKeyPresent) {
+                        DeepSeekTagWorker.enqueueNow(context.applicationContext)
+                    }
+                },
+                onDismiss = { showMetadataSettings = false }
             )
         }
 
