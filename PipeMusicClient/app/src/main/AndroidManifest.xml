@@ -83,6 +83,7 @@
         <service
                 android:name=".music.playback.MusicPlayerService"
                 android:exported="false"
+                android:stopWithTask="true"
                 android:foregroundServiceType="mediaPlayback" />
 
         <receiver android:name="androidx.media.session.MediaButtonReceiver" android:exported="true">
