@@ -208,6 +208,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onQueryChange(query: String) {
+        if (query.isBlank()) {
+            // Clearing the box returns to the recent-search view instead of leaving stale
+            // results behind. This also cancels an in-flight normal or link search.
+            searchJob?.cancel()
+            linkRequestId += 1
+            _search.update {
+                it.copy(
+                    query = query,
+                    songs = emptyList(),
+                    nextPage = null,
+                    loading = false,
+                    loadingMore = false,
+                    searchSubmitted = false,
+                    error = null
+                )
+            }
+            return
+        }
         // Typing alone must not be treated as a submitted search, otherwise the result list
         // would flash "no results" before the user presses enter.
         _search.update {

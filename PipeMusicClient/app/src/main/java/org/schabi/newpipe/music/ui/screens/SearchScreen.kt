@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -139,20 +140,30 @@ fun SearchScreen(
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.primary)
                 },
                 trailingIcon = {
-                    if (state.loading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            onSubmit()
-                        }) {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.pm_search_title)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.pm_action_clear)
+                                )
+                            }
+                        }
+                        if (state.loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
                             )
+                        } else {
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
+                                onSubmit()
+                            }) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.pm_search_title)
+                                )
+                            }
                         }
                     }
                 },
