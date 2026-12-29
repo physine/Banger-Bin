@@ -94,7 +94,7 @@
     <string name="pm_search_placeholder">Search songs, artists, or paste a link</string>
     <string name="pm_search_recent">Recent searches</string>
     <string name="pm_search_empty_title">Find music across platforms</string>
-    <string name="pm_search_empty_desc">Pick a platform above and enter a keyword, or paste a video link to extract its audio</string>
+    <string name="pm_search_empty_desc">Pick a platform above and enter a keyword, or paste a song or playlist link</string>
     <string name="pm_search_no_result_title">No matching songs</string>
     <string name="pm_search_no_result_desc">Try another keyword or switch to a different platform</string>
     <string name="pm_search_load_more">Load more</string>
@@ -481,4 +481,18 @@
     <string name="pm_playlist_download_rule_sub">Leave blank to use the channel rule or global audio template.</string>
     <string name="pm_download_dest_saf">Saved to the selected folder. To change it, clear this download and download again.</string>
     <string name="pm_download_retry_action">Retry</string>
+
+    <!-- Linked remote playlists -->
+    <string name="pm_search_open_link">Open link</string>
+    <string name="pm_action_save_playlist">Save playlist to library</string>
+    <string name="pm_action_sync_playlist">Sync playlist now</string>
+    <string name="pm_linked_playlist_saved">Saved “%1$s” with %2$d songs — syncing is on</string>
+    <string name="pm_linked_playlist_synced">Synced “%1$s” · %2$d songs</string>
+    <string name="pm_linked_playlist_not_linked">This playlist is not linked to a remote source.</string>
+    <string name="pm_linked_playlist_syncing">Syncing playlist…</string>
+    <string name="pm_linked_playlist_title">Synced with %1$s</string>
+    <string name="pm_linked_playlist_title_generic">Linked playlist</string>
+    <string name="pm_linked_playlist_last_synced">Last synced %1$s</string>
+    <string name="pm_linked_playlist_never_synced">Not synced yet</string>
+    <string name="pm_action_sync_now">Sync now</string>
 </resources>

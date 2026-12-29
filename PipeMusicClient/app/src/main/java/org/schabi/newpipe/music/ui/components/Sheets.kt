@@ -33,11 +33,13 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
@@ -334,7 +336,9 @@ fun SongListSheet(
     onDownload: (List<Int>) -> Unit,
     onDeleteDownloads: (List<Int>) -> Unit,
     onMerge: (indices: List<Int>, title: String, deleteParts: Boolean) -> Unit,
-    onAddToPlaylist: (List<Int>) -> Unit
+    onAddToPlaylist: (List<Int>) -> Unit,
+    /** Saves/syncs a linked remote playlist; hidden for the parts of one multi-part video. */
+    onSavePlaylist: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colors = MaterialTheme.colorScheme
@@ -522,8 +526,49 @@ fun SongListSheet(
                             )
                         }
                     }
+                    if (!isParts && onSavePlaylist != null) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onSavePlaylist,
+                            enabled = !state.savingPlaylist,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            if (state.savingPlaylist) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (state.localPlaylistId == null) {
+                                        Icons.Rounded.LibraryAdd
+                                    } else {
+                                        Icons.Rounded.Sync
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        state.savingPlaylist ->
+                                            R.string.pm_linked_playlist_syncing
+                                        state.localPlaylistId == null ->
+                                            R.string.pm_action_save_playlist
+                                        else -> R.string.pm_action_sync_playlist
+                                    }
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
-                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                         itemsIndexed(state.songs, key = { _, song -> song.url }) { index, song ->
                             val selected = index in selection
                             Row(

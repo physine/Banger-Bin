@@ -23,7 +23,8 @@ recently added and downloaded music. The shell is dark-first with a docked botto
 Type a query to search the selected service. Use the service chips to switch between YouTube,
 SoundCloud, Bandcamp, BiliBili, Niconico, PeerTube, media.ccc.de and the other services provided by
 the extractor. Results are paginated; each row offers download and a context menu. Pasting or
-sharing a link into the app resolves the track directly.
+sharing a link into the app resolves the track directly. A playlist link opens the playlist sheet
+(play/download/save), and the **X** button in the field clears the query and results at once.
 
 <img src="images/screenshots/02-search.png" width="260" alt="Search screen">
 
@@ -45,8 +46,14 @@ deletes the real file.
 
 Favourites plus user playlists shown as a mosaic grid. A playlist detail page offers play all,
 shuffle, download all, a per-playlist folder-template rule, reordering and removal of tracks.
-Adding a track to a playlist can also create a new playlist on the spot. Linked playlists and
-albums opened from search also support batch download.
+Adding a track to a playlist can also create a new playlist on the spot. Playlists and albums
+opened from search also support batch download.
+
+A playlist link can be saved as a linked local playlist named after the remote playlist. Its
+remote songs are mirrored in remote order (additions, removals and reordering), while manual
+renames and songs added by hand are kept. Linked playlists refresh every 12 hours in the
+background and on demand with **Sync now**; they are marked with a sync badge on the grid and show
+the last sync time in their detail page.
 
 ### Profile
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.music.data.db.DOWNLOAD_COMPLETED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_NONE
@@ -16,7 +17,17 @@ import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.SearchHistoryEntity
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.linked.LinkedPlaylistEntry
+import org.schabi.newpipe.music.linked.LinkedPlaylistMerge
 import java.io.File
+
+/** Result of creating or refreshing a playlist that mirrors a remote playlist. */
+data class LinkedPlaylistSave(
+    val playlistId: Long,
+    val name: String,
+    val trackCount: Int,
+    val created: Boolean
+)
 
 class MusicRepository(context: Context, private val db: MusicDatabase) {
 
@@ -233,6 +244,95 @@ class MusicRepository(context: Context, private val db: MusicDatabase) {
 
     suspend fun renamePlaylist(id: Long, name: String) {
         playlistDao.rename(id, name.trim().ifBlank { defaultPlaylistName() }, System.currentTimeMillis())
+    }
+
+    suspend fun getPlaylist(id: Long): PlaylistEntity? = playlistDao.getById(id)
+
+    suspend fun findLinkedPlaylist(remoteKey: String): PlaylistEntity? =
+        playlistDao.findByRemoteKey(remoteKey)
+
+    suspend fun linkedPlaylists(): List<PlaylistEntity> = playlistDao.getLinked()
+
+    /**
+     * Creates or refreshes the local playlist linked to a remote one. Remote entries are mirrored
+     * in remote order; hand-added entries are kept after them. The playlist keeps the remote name
+     * by default, but a manual local rename survives later refreshes. Everything happens in one
+     * transaction so the playlist UI never observes a half-updated list.
+     */
+    suspend fun applyLinkedPlaylist(
+        remoteKey: String,
+        remoteServiceId: Int,
+        remoteUrl: String,
+        remoteName: String,
+        tracks: List<TrackEntity>,
+        now: Long = System.currentTimeMillis()
+    ): LinkedPlaylistSave = db.withTransaction {
+        val existing = playlistDao.findByRemoteKey(remoteKey)
+        val trimmedRemote = remoteName.trim()
+        val effectiveRemoteName = trimmedRemote.ifBlank {
+            existing?.remoteName ?: existing?.name ?: defaultPlaylistName()
+        }
+        val localName = if (existing == null) {
+            effectiveRemoteName
+        } else {
+            LinkedPlaylistMerge.resolveName(
+                existing.name,
+                existing.remoteName,
+                effectiveRemoteName
+            )
+        }
+        val playlistId = if (existing == null) {
+            playlistDao.insert(
+                PlaylistEntity(
+                    name = localName,
+                    createdAt = now,
+                    updatedAt = now,
+                    remoteKey = remoteKey,
+                    remoteServiceId = remoteServiceId,
+                    remoteUrl = remoteUrl,
+                    remoteName = effectiveRemoteName,
+                    lastSyncedAt = now
+                )
+            )
+        } else {
+            playlistDao.update(
+                existing.copy(
+                    name = localName,
+                    updatedAt = now,
+                    remoteKey = remoteKey,
+                    remoteServiceId = remoteServiceId,
+                    remoteUrl = remoteUrl,
+                    remoteName = effectiveRemoteName,
+                    lastSyncedAt = now
+                )
+            )
+            existing.id
+        }
+
+        val entries = playlistDao.entries(playlistId)
+        val merged = LinkedPlaylistMerge.merge(
+            remoteTrackIds = tracks.map { it.id },
+            existing = entries.map { LinkedPlaylistEntry(it.trackId, it.remoteManaged) }
+        )
+        val addedAt = entries.associate { it.trackId to it.addedAt }
+        playlistDao.clearTracks(playlistId)
+        merged.forEachIndexed { index, entry ->
+            playlistDao.addTrack(
+                PlaylistTrackEntity(
+                    playlistId = playlistId,
+                    trackId = entry.trackId,
+                    position = index,
+                    addedAt = addedAt[entry.trackId] ?: now,
+                    remoteManaged = entry.remoteManaged
+                )
+            )
+        }
+        LinkedPlaylistSave(
+            playlistId = playlistId,
+            name = localName,
+            trackCount = merged.size,
+            created = existing == null
+        )
     }
 
     private fun defaultPlaylistName(): String =

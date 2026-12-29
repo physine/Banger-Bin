@@ -126,6 +126,9 @@ class RoomSyncLocalStore(
         val synced = tracks.map { ensureTrack(it).id }
         val order = PlaylistLayout.rebuild(existing, synced)
         val addedAt = entries.associate { it.trackId to it.addedAt }
+        // GitHub sync must not turn remote-managed members of a linked playlist into manual
+        // entries, otherwise a later refresh could no longer remove songs deleted on YouTube.
+        val remoteManaged = entries.associate { it.trackId to it.remoteManaged }
         playlistDao.clearTracks(playlistId)
         order.forEachIndexed { index, trackId ->
             playlistDao.addTrack(
@@ -133,7 +136,8 @@ class RoomSyncLocalStore(
                     playlistId = playlistId,
                     trackId = trackId,
                     position = index,
-                    addedAt = addedAt[trackId] ?: now
+                    addedAt = addedAt[trackId] ?: now,
+                    remoteManaged = remoteManaged[trackId] ?: false
                 )
             )
         }

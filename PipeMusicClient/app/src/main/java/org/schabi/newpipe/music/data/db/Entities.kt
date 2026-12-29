@@ -84,12 +84,23 @@ data class LocalFolderEntity(
     val lastScannedAt: Long = 0
 )
 
-@Entity(tableName = "music_playlists")
+@Entity(
+    tableName = "music_playlists",
+    indices = [Index(value = ["remoteKey"], unique = true)]
+)
 data class PlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** Canonical identity of a linked remote playlist; null for ordinary local playlists. */
+    val remoteKey: String? = null,
+    val remoteServiceId: Int? = null,
+    val remoteUrl: String? = null,
+    /** Last remote title seen, so a manual local rename can be preserved during sync. */
+    val remoteName: String? = null,
+    /** Time of the last successful remote refresh; 0 for playlists that are not linked. */
+    @ColumnInfo(defaultValue = "0") val lastSyncedAt: Long = 0
 )
 
 @Entity(
@@ -101,7 +112,9 @@ data class PlaylistTrackEntity(
     val playlistId: Long,
     val trackId: Long,
     val position: Int,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    /** True when this membership came from the linked remote playlist and must be refreshed. */
+    @ColumnInfo(defaultValue = "0") val remoteManaged: Boolean = false
 )
 
 @Entity(tableName = "music_play_history", indices = [Index("playedAt"), Index("trackId")])
@@ -129,7 +142,11 @@ data class PlaylistWithCount(
     val createdAt: Long,
     val updatedAt: Long,
     val trackCount: Int,
-    val coverUrl: String?
+    val coverUrl: String?,
+    /** Non-null when the playlist mirrors a remote playlist. */
+    val remoteKey: String? = null,
+    val remoteName: String? = null,
+    val lastSyncedAt: Long = 0
 )
 
 /** One playlist membership row (or an empty playlist) as watched by the sync scheduler. */
