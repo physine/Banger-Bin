@@ -113,7 +113,8 @@ class CommandEngine(
     fun requiresConfirmation(plan: CommandPlan): Boolean = when (plan.intent) {
         CommandIntent.UNKNOWN -> false
         CommandIntent.CREATE_PLAYLIST, CommandIntent.MIX -> true
-        CommandIntent.BIN_TRACK -> preferences.commandConfirmDestructive.value
+        CommandIntent.BIN_TRACK ->
+            preferences.commandConfirmDestructive.value || plan.params.lossless
         CommandIntent.DOWNLOAD ->
             plan.requiresConfirmation || plan.params.lossless ||
                 !plan.params.playlistName.isNullOrBlank() || plan.confidence < 0.6f
