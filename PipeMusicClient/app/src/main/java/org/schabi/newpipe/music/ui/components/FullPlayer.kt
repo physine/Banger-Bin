@@ -183,7 +183,7 @@ fun FullPlayer(
                 )
         )
 
-        val artSize = min(maxWidth * 0.7f, maxHeight * 0.34f)
+        val artSize = min(maxWidth * 0.68f, maxHeight * 0.32f)
 
         Column(
             modifier = Modifier
@@ -232,7 +232,7 @@ fun FullPlayer(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Box(
                 modifier = Modifier
                     .size(artSize)
@@ -253,7 +253,7 @@ fun FullPlayer(
                     size = artSize
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -402,46 +402,45 @@ fun FullPlayer(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = stringResource(R.string.pm_app_volume),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VolumeDown,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Slider(
-                        value = appVolume.coerceIn(0f, 1f),
-                        onValueChange = onAppVolumeChange,
-                        valueRange = 0f..1f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.VolumeUp,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "${(appVolume.coerceIn(0f, 1f) * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.width(34.dp)
-                    )
-                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.VolumeDown,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+                Slider(
+                    value = appVolume.coerceIn(0f, 1f),
+                    onValueChange = onAppVolumeChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "${(appVolume.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.width(34.dp)
+                )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             val downloadIcon = when {
                 downloadState == DOWNLOAD_FAILED -> Icons.Rounded.Refresh
                 downloadState == DOWNLOAD_COMPLETED || isDownloaded ->
@@ -564,7 +563,7 @@ fun FullPlayer(
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
@@ -739,16 +738,16 @@ private fun PlayerActionTile(
     val effectiveTint = tint ?: colors.onSurfaceVariant
     Column(
         modifier = modifier
-            .height(84.dp)
+            .height(76.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 6.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(effectiveTint.copy(alpha = if (tint != null) 0.16f else 0.08f)),
             contentAlignment = Alignment.Center
@@ -772,11 +771,11 @@ private fun PlayerActionTile(
                     imageVector = icon,
                     contentDescription = label,
                     tint = effectiveTint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
