@@ -71,9 +71,11 @@ import org.schabi.newpipe.music.data.PlaylistOrder
 import org.schabi.newpipe.music.data.PlaylistSort
 import org.schabi.newpipe.music.data.db.PlaylistEntity
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.download.DownloadLengthFilter
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.stream.PartGroups
 import org.schabi.newpipe.music.ui.components.Artwork
+import org.schabi.newpipe.music.ui.components.DownloadLengthDialog
 import org.schabi.newpipe.music.ui.components.EmptyState
 import org.schabi.newpipe.music.ui.components.PartGroupRow
 import org.schabi.newpipe.music.ui.components.SongRow
@@ -110,6 +112,7 @@ fun PlaylistDetailScreen(
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var folderRuleDialog by remember { mutableStateOf(false) }
+    var downloadLengthDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
     var deleteDialog by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf(playlist?.name.orEmpty()) }
@@ -281,7 +284,13 @@ fun PlaylistDetailScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         IconButton(
-                            onClick = { onDownloadAll(tracks) },
+                            onClick = {
+                                if (tracks.size > 1 && tracks.any { it.durationMs > 0 }) {
+                                    downloadLengthDialog = true
+                                } else {
+                                    onDownloadAll(tracks)
+                                }
+                            },
                             enabled = tracks.isNotEmpty(),
                             modifier = Modifier
                                 .size(40.dp)
@@ -584,6 +593,19 @@ fun PlaylistDetailScreen(
                 TextButton(onClick = { deleteDialog = false }) {
                     Text(stringResource(R.string.pm_action_cancel))
                 }
+            }
+        )
+    }
+
+    if (downloadLengthDialog) {
+        DownloadLengthDialog(
+            durationsMs = tracks.map { it.durationMs },
+            onDismiss = { downloadLengthDialog = false },
+            onConfirm = { limitMs ->
+                downloadLengthDialog = false
+                onDownloadAll(
+                    DownloadLengthFilter.filter(tracks, limitMs) { it.durationMs }
+                )
             }
         )
     }

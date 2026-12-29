@@ -83,6 +83,7 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_FAILED
 import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.PlaylistWithCount
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.download.DownloadLengthFilter
 import org.schabi.newpipe.music.playback.PlayerUiState
 import org.schabi.newpipe.music.playback.SleepTimer
 import org.schabi.newpipe.music.ui.formatDuration
@@ -346,6 +347,7 @@ fun SongListSheet(
     var selection by remember(state.url) { mutableStateOf(setOf<Int>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var mergeDialog by remember { mutableStateOf(false) }
+    var lengthDialogTargets by remember(state.url) { mutableStateOf<List<Int>?>(null) }
     val targets = if (selection.isEmpty()) state.songs.indices.toList() else selection.sorted()
     val downloadedTargets = targets.count { index ->
         state.songs.getOrNull(index)?.let { tracks[it.url] }?.let {
@@ -502,8 +504,15 @@ fun SongListSheet(
                         }
                         OutlinedButton(
                             onClick = {
-                                onDownload(targets)
-                                selection = emptySet()
+                                val hasDurations = targets.any { index ->
+                                    (state.songs.getOrNull(index)?.durationMs ?: 0L) > 0L
+                                }
+                                if (!isParts && targets.size > 1 && hasDurations) {
+                                    lengthDialogTargets = targets
+                                } else {
+                                    onDownload(targets)
+                                    selection = emptySet()
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -708,6 +717,23 @@ fun SongListSheet(
                 TextButton(onClick = { mergeDialog = false }) {
                     Text(stringResource(R.string.pm_action_cancel))
                 }
+            }
+        )
+    }
+
+    lengthDialogTargets?.let { picked ->
+        DownloadLengthDialog(
+            durationsMs = picked.map { index ->
+                state.songs.getOrNull(index)?.durationMs ?: 0L
+            },
+            onDismiss = { lengthDialogTargets = null },
+            onConfirm = { limitMs ->
+                val filtered = DownloadLengthFilter.filter(picked, limitMs) { index ->
+                    state.songs.getOrNull(index)?.durationMs ?: 0L
+                }
+                lengthDialogTargets = null
+                selection = emptySet()
+                onDownload(filtered)
             }
         )
     }

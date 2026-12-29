@@ -496,4 +496,12 @@
     <string name="pm_linked_playlist_last_synced">Last synced %1$s</string>
     <string name="pm_linked_playlist_never_synced">Not synced yet</string>
     <string name="pm_action_sync_now">Sync now</string>
+
+    <!-- Playlist download length filter -->
+    <string name="pm_download_length_title">Download playlist</string>
+    <string name="pm_download_length_desc">Skip songs longer than the limit. Longer songs usually take more space.</string>
+    <string name="pm_download_length_slider">Maximum song length: %1$s</string>
+    <string name="pm_download_length_off">No limit</string>
+    <string name="pm_download_length_summary">%1$d of %2$d songs are under the limit</string>
+    <string name="pm_download_length_none">No songs fit this limit</string>
 </resources>
