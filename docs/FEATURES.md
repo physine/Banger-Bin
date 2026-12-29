@@ -235,6 +235,9 @@ Home has a **Discover** block below the quick-access tiles, with a refresh icon 
 - **Fresh for You** — external ideas with a source badge and reason chip. Tap to play; **Bin it**
   downloads through the existing search/download/path-template pipeline. Cards also offer Skip,
   Hide artist and Open source; owned cards show **In Bin** and Add to playlist / Upgrade quality.
+- Tapping a **Fresh for You** or **Because you played** card queues the whole visible row, so the
+  next Discover song starts when the current one ends instead of repeating the same track. A
+  one-track row does not loop under repeat-all, and a multi-track row continues past repeat-one.
 
 Sources are intentionally limited and never create a second downloader:
 

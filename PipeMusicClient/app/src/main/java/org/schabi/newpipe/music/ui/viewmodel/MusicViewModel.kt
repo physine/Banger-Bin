@@ -53,6 +53,7 @@ import org.schabi.newpipe.music.linked.PlaylistLinks
 import org.schabi.newpipe.music.local.ImportStatus
 import org.schabi.newpipe.music.local.LocalImportWorker
 import org.schabi.newpipe.music.playback.MusicPlayerController
+import org.schabi.newpipe.music.playback.PlaybackQueue
 import org.schabi.newpipe.music.stream.AudioDownloadWorker
 import org.schabi.newpipe.music.stream.MusicService
 import org.schabi.newpipe.music.stream.PartGroups
@@ -256,18 +257,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playDiscoveryEntry(context: Context, entry: DiscoveryEntry) {
         scope.launch {
             try {
-                if (entry.ownership == DiscoveryOwnership.OWNED) {
-                    val track = entry.existingTrackId?.let { repository.getTrack(it) }
-                        ?: entry.localTrackId?.let { repository.getTrack(it) }
-                    if (track != null) {
-                        MusicPlayerController.playSingle(context, track)
-                    }
-                } else {
-                    val song = discoverySearchSong(entry) ?: return@launch
-                    val track = ensurePlayableSong(song)
-                    MusicPlayerController.playSingle(context, track)
-                    queueOtherParts(context, track)
-                }
+                val row = discoveryRowFor(entry)
+                playDiscoveryQueue(context, row, entry.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -279,23 +270,75 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playDiscoveryMix(context: Context, mix: DiscoveryMix) {
         scope.launch {
             try {
-                val tracks = mix.entries.mapNotNull { entry ->
-                    if (entry.ownership == DiscoveryOwnership.OWNED) {
-                        entry.existingTrackId?.let { repository.getTrack(it) }
-                            ?: entry.localTrackId?.let { repository.getTrack(it) }
-                    } else {
-                        discoverySearchSong(entry)?.let { ensurePlayableSong(it) }
-                    }
-                }.distinctBy { it.id }
-                if (tracks.isNotEmpty()) {
-                    MusicPlayerController.playQueue(context, tracks, 0)
-                }
+                playDiscoveryQueue(context, mix.entries, mix.entries.firstOrNull()?.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Log.w("MusicDiscovery", "Discovery mix play failed (${error.javaClass.simpleName})")
             }
         }
+    }
+
+    /**
+     * Tapping a Discover card queues its visible row (Fresh for You or Because You Played) so
+     * the next idea plays when the current song ends. Daily Mixes already queue their own entries.
+     */
+    private fun discoveryRowFor(entry: DiscoveryEntry): List<DiscoveryEntry> {
+        val feed = MusicGraph.discovery.feed.value
+        val row = when (entry.type) {
+            org.schabi.newpipe.music.discovery.DiscoveryEntryType.FRESH -> feed.fresh
+            org.schabi.newpipe.music.discovery.DiscoveryEntryType.BECAUSE_YOU_PLAYED,
+            org.schabi.newpipe.music.discovery.DiscoveryEntryType.RADIO_SEED -> feed.because
+            else -> feed.dailyMixes
+                .firstOrNull { mix -> mix.entries.any { it.id == entry.id } }
+                ?.entries
+                ?: listOf(entry)
+        }
+        return if (row.any { it.id == entry.id }) row else listOf(entry)
+    }
+
+    private suspend fun playDiscoveryQueue(
+        context: Context,
+        entries: List<DiscoveryEntry>,
+        startEntryId: String?
+    ) {
+        val tracks = ArrayList<TrackEntity>()
+        var startTrackId: Long? = null
+        entries.forEach { entry ->
+            val track = discoveryEntryTrack(entry) ?: return@forEach
+            if (entry.id == startEntryId) {
+                startTrackId = track.id
+            }
+            if (tracks.none { it.id == track.id }) {
+                tracks += track
+            }
+        }
+        if (tracks.isEmpty()) {
+            return
+        }
+        val index = startTrackId
+            ?.let { id -> tracks.indexOfFirst { it.id == id } }
+            ?.takeIf { it >= 0 }
+            ?: 0
+        // A Discover row should play its next idea, not replay one song forever. A one-track row
+        // also must not loop when the global repeat mode is All/One.
+        val repeatMode = MusicPlayerController.state.value.repeatMode
+        when {
+            tracks.size <= 1 && repeatMode != PlaybackQueue.REPEAT_OFF ->
+                MusicPlayerController.setRepeatMode(context, PlaybackQueue.REPEAT_OFF)
+            repeatMode == PlaybackQueue.REPEAT_ONE ->
+                MusicPlayerController.setRepeatMode(context, PlaybackQueue.REPEAT_ALL)
+        }
+        MusicPlayerController.playQueue(context, tracks, index)
+        tracks.getOrNull(index)?.let { queueOtherParts(context, it) }
+    }
+
+    private suspend fun discoveryEntryTrack(entry: DiscoveryEntry): TrackEntity? {
+        if (entry.ownership == DiscoveryOwnership.OWNED) {
+            entry.existingTrackId?.let { id -> repository.getTrack(id)?.let { return it } }
+            entry.localTrackId?.let { id -> repository.getTrack(id)?.let { return it } }
+        }
+        return discoverySearchSong(entry)?.let { ensurePlayableSong(it) }
     }
 
     private suspend fun ensurePlayableSong(song: SearchSong): TrackEntity =
