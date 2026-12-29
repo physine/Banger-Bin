@@ -352,7 +352,9 @@ speech button, recent commands, example chips and a settings gear.
 - **History/settings**: `command_history` stores raw text, transcript source, plan JSON, executed
   flag and timestamp. The sheet lists recent commands, can reinsert one for editing, and can clear
   history. Settings cover voice input, DeepSeek command parser and confirm-destructive; all are
-  local preferences.
+  local preferences. When a DeepSeek key and monthly cap are configured, the command-sheet settings
+  show the remaining tokens for the current month; the full DeepSeek screen shows used, cap and
+  remaining together.
 
 The command engine executes only the allowlisted intents and existing player/repository actions;
 it cannot edit code, start an external server or upload audio.

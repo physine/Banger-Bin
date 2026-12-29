@@ -573,6 +573,7 @@
     <string name="pm_deepseek_cap_hint">Enter a positive number of tokens</string>
     <string name="pm_deepseek_cap_invalid">Enter a positive whole number</string>
     <string name="pm_deepseek_usage">%1$s / %2$s tokens used this month</string>
+    <string name="pm_deepseek_usage_remaining">%1$s tokens remaining this month</string>
     <string name="pm_deepseek_pending">%1$d songs waiting for enrichment</string>
     <string name="pm_deepseek_enrich_now">Enrich now</string>
     <string name="pm_deepseek_error">Last error: %1$s</string>

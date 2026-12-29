@@ -1473,7 +1473,9 @@ fun MusicApp(
             onDismiss = {
                 showCommandSheet = false
                 commandViewModel.reset()
-            }
+            },
+            deepseekTokensUsed = deepseekTokensUsed,
+            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap
         )
     }
 }

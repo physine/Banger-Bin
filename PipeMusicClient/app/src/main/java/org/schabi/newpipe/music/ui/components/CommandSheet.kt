@@ -100,7 +100,9 @@ fun CommandSheet(
     onConfirm: () -> Unit,
     onChoose: (Int) -> Unit,
     onCancel: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    deepseekTokensUsed: Long = 0L,
+    deepseekMonthlyTokenCap: Long = 0L
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -121,7 +123,9 @@ fun CommandSheet(
             onSubmit = onSubmit,
             onConfirm = onConfirm,
             onChoose = onChoose,
-            onCancel = onCancel
+            onCancel = onCancel,
+            deepseekTokensUsed = deepseekTokensUsed,
+            deepseekMonthlyTokenCap = deepseekMonthlyTokenCap
         )
     }
 }
@@ -141,7 +145,9 @@ private fun CommandSheetContent(
     onSubmit: (String, CommandTranscriptSource) -> Unit,
     onConfirm: () -> Unit,
     onChoose: (Int) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    deepseekTokensUsed: Long = 0L,
+    deepseekMonthlyTokenCap: Long = 0L
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -480,7 +486,9 @@ private fun CommandSheetContent(
                         onVoiceEnabledChange = onVoiceEnabledChange,
                         onAiEnabledChange = onAiEnabledChange,
                         onConfirmDestructiveChange = onConfirmDestructiveChange,
-                        onClearHistory = onClearHistory
+                        onClearHistory = onClearHistory,
+                        deepseekTokensUsed = deepseekTokensUsed,
+                        deepseekMonthlyTokenCap = deepseekMonthlyTokenCap
                     )
                 }
                 if (history.isNotEmpty()) {
@@ -563,9 +571,15 @@ private fun CommandSettingsCard(
     onVoiceEnabledChange: (Boolean) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onConfirmDestructiveChange: (Boolean) -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    deepseekTokensUsed: Long,
+    deepseekMonthlyTokenCap: Long
 ) {
     val colors = MaterialTheme.colorScheme
+    val remainingTokens = (deepseekMonthlyTokenCap - deepseekTokensUsed).coerceAtLeast(0L)
+    val tokenNumbers = remember(remainingTokens) {
+        java.text.NumberFormat.getIntegerInstance().format(remainingTokens)
+    }
     Surface(
         color = colors.surfaceContainer,
         shape = RoundedCornerShape(18.dp),
@@ -587,7 +601,15 @@ private fun CommandSettingsCard(
             CommandSettingRow(
                 title = stringResource(R.string.pm_command_ai_toggle),
                 subtitle = if (hasDeepSeekKey) {
-                    stringResource(R.string.pm_command_ai_toggle_sub)
+                    if (deepseekMonthlyTokenCap > 0L) {
+                        stringResource(R.string.pm_command_ai_toggle_sub) + "\n" +
+                            stringResource(
+                                R.string.pm_deepseek_usage_remaining,
+                                tokenNumbers
+                            )
+                    } else {
+                        stringResource(R.string.pm_command_ai_toggle_sub)
+                    }
                 } else {
                     stringResource(R.string.pm_command_ai_no_key)
                 },

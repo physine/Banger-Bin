@@ -115,6 +115,7 @@ fun MetadataEnrichmentScreen(
     }
     val capValue = capInput.toLongOrNull()
     val capInvalid = capValue == null || capValue <= 0L
+    val remainingTokens = (monthlyTokenCap - tokensUsed).coerceAtLeast(0L)
     val keyError = stringResource(R.string.pm_deepseek_key_error)
     val keyNeeded = stringResource(R.string.pm_deepseek_key_needed)
     val checkingText = stringResource(R.string.pm_deepseek_key_checking)
@@ -461,6 +462,14 @@ fun MetadataEnrichmentScreen(
                         R.string.pm_deepseek_usage,
                         numbers.format(tokensUsed),
                         numbers.format(monthlyTokenCap)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(
+                        R.string.pm_deepseek_usage_remaining,
+                        numbers.format(remainingTokens)
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
