@@ -226,6 +226,10 @@ fun FullPlayer(
                 modifier = Modifier
                     .size(artSize)
                     .align(Alignment.CenterHorizontally)
+                    .swipeToChangeTrack(
+                        onNext = onNext,
+                        onPrevious = onPrevious
+                    )
                     .shadow(30.dp, RoundedCornerShape(34.dp), clip = false)
             ) {
                 Artwork(

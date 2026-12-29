@@ -43,6 +43,7 @@ fun MiniPlayer(
     state: PlayerUiState,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
+    onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -79,7 +80,9 @@ fun MiniPlayer(
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .swipeToChangeTrack(onNext = onNext, onPrevious = onPrevious),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Artwork(

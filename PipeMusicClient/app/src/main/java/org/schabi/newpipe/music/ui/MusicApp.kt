@@ -768,6 +768,7 @@ fun MusicApp(
                                     state = player,
                                     onOpen = { showPlayer = true },
                                     onToggle = { MusicPlayerController.toggle(context) },
+                                    onPrevious = { MusicPlayerController.previous(context) },
                                     onNext = { MusicPlayerController.next(context) }
                                 )
                             }

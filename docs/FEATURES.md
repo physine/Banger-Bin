@@ -78,10 +78,12 @@ GitHub sync, supported services, open source licences and version information.
 
 - Spotify-style now-playing bar directly above the bottom navigation: full-width charcoal strip
   with artwork, title, artist/status, play/pause, next and a thin progress line. Tap to open the
-  full player. The quality badge lives in the full player.
+  full player. The quality badge lives in the full player. Swipe the bar left or right to change
+  song.
 - Full player shows large artwork, title, artist, a visible source/codec/bitrate (or Lossless)
   badge, a draggable progress bar, shuffle, previous, play/pause, next and repeat, plus favourite,
-  add to playlist, download, queue and sleep timer.
+  add to playlist, download, queue and sleep timer. Swipe the artwork left to play the next song
+  or right to play the previous one.
 - The badge describes the audio actually selected: local files are inspected for their codec, and
   remote streams follow the same selection pipeline as ExoPlayer. Source priority in Profile sets
   the order used when a track is available from several sources (cross-source fan-out is a
