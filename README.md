@@ -101,7 +101,7 @@ same source tree and install as a separate app (`.debug` application ID).
 
 | Home | Search |
 | :---: | :---: |
-| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with greeting, search entry, continue listening card and service shortcuts">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
+| [<img src="docs/images/screenshots/01-discover.png" width="300" alt="Home screen with the compact platform shortcut list">](docs/images/screenshots/01-discover.png) | [<img src="docs/images/screenshots/02-search.png" width="300" alt="Search screen with a query, service selector chips and results with download actions">](docs/images/screenshots/02-search.png) |
 | **Library** | **Appearance** |
 | [<img src="docs/images/screenshots/03-library.png" width="300" alt="Library screen with song count, duration, storage, folder scanning and filters">](docs/images/screenshots/03-library.png) | [<img src="docs/images/screenshots/04-theme.png" width="300" alt="Theme screen with preset themes, custom accent color picker and appearance modes">](docs/images/screenshots/04-theme.png) |
 
