@@ -71,6 +71,7 @@ import org.schabi.newpipe.music.ui.components.SleepTimerSheet
 import org.schabi.newpipe.music.ui.components.UpdateDialog
 import org.schabi.newpipe.music.ui.components.TrackActionsSheet
 import org.schabi.newpipe.music.ui.screens.DownloadSettingsScreen
+import org.schabi.newpipe.music.ui.screens.FavoritesScreen
 import org.schabi.newpipe.music.ui.screens.HomeScreen
 import org.schabi.newpipe.music.ui.screens.LibraryScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistDetailScreen
@@ -173,6 +174,7 @@ fun MusicApp(
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var favoritesOpen by rememberSaveable { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -371,6 +373,7 @@ fun MusicApp(
         if (!url.isNullOrBlank()) {
             tab = 1
             detailPlaylistId = null
+            favoritesOpen = false
             viewModel.openLink(context, url)
             onConsumedUrl()
         }
@@ -382,6 +385,7 @@ fun MusicApp(
         if (!query.isNullOrBlank()) {
             tab = 1
             detailPlaylistId = null
+            favoritesOpen = false
             viewModel.searchFor(query)
             onConsumedQuery()
         }
@@ -395,7 +399,12 @@ fun MusicApp(
     BackHandler(enabled = !showPlayer && detailPlaylistId != null) {
         detailPlaylistId = null
     }
-    BackHandler(enabled = !showPlayer && detailPlaylistId == null && tab != 0) {
+    BackHandler(enabled = !showPlayer && detailPlaylistId == null && favoritesOpen) {
+        favoritesOpen = false
+    }
+    BackHandler(
+        enabled = !showPlayer && detailPlaylistId == null && !favoritesOpen && tab != 0
+    ) {
         tab = 0
     }
     BackHandler(enabled = showThemeSheet) {
@@ -486,6 +495,32 @@ fun MusicApp(
                             )
                         }
 
+                        favoritesOpen -> {
+                            FavoritesScreen(
+                                tracks = favorites,
+                                player = player,
+                                onBack = { favoritesOpen = false },
+                                onPlayAll = { shown -> viewModel.playTracks(context, shown) },
+                                onShuffle = { shown -> viewModel.shuffleTracks(context, shown) },
+                                onPlayTrack = { shown, index ->
+                                    viewModel.playTracks(context, shown, index)
+                                },
+                                onTrackMore = { track ->
+                                    actionTrack = track
+                                    actionPlaylistId = null
+                                },
+                                onDownloadAll = { likedTracks ->
+                                    requestDownload(
+                                        PendingDownload.PlaylistBatch(
+                                            likedTracks,
+                                            null,
+                                            context.getString(R.string.pm_liked_songs)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+
                         tab == 0 -> {
                             HomeScreen(
                                 services = viewModel.services,
@@ -496,7 +531,7 @@ fun MusicApp(
                                     viewModel.selectService(serviceId)
                                     tab = 1
                                 },
-                                onOpenPlaylists = { tab = 3 },
+                                onOpenFavorites = { favoritesOpen = true },
                                 onOpenLibrary = { tab = 2 },
                                 onOpenPlaylist = { id -> detailPlaylistId = id },
                                 onPlayTrack = { track ->
@@ -599,6 +634,7 @@ fun MusicApp(
                                 onCreate = { name -> viewModel.createPlaylist(name) },
                                 onRename = { id, name -> viewModel.renamePlaylist(id, name) },
                                 onDelete = { id -> viewModel.deletePlaylist(id) },
+                                onOpenFavorites = { favoritesOpen = true },
                                 onPlayFavorites = { viewModel.playFavorites(context) },
                                 onShuffleFavorites = {
                                     viewModel.playFavorites(context, shuffle = true)
@@ -703,7 +739,7 @@ fun MusicApp(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        if (detailId != null) {
+                                        if (detailId != null || favoritesOpen) {
                                             Modifier.navigationBarsPadding()
                                         } else {
                                             Modifier
@@ -718,12 +754,13 @@ fun MusicApp(
                                 )
                             }
                         }
-                        if (detailId == null) {
+                        if (detailId == null && !favoritesOpen) {
                             MusicBottomBar(
                                 selected = tab,
                                 onSelect = { selected ->
                                     tab = selected
                                     detailPlaylistId = null
+                                    favoritesOpen = false
                                 }
                             )
                         }

@@ -85,6 +85,8 @@
     <string name="pm_home_online_search">Search online</string>
     <string name="pm_home_platforms">Platforms</string>
     <string name="pm_liked_songs">Liked Songs</string>
+    <string name="pm_liked_songs_empty_title">No liked songs yet</string>
+    <string name="pm_liked_songs_empty_desc">Tap the heart on a song to add it here.</string>
     <string name="pm_home_local_files">Local files</string>
     <string name="pm_home_recent_played">Recently played</string>
     <string name="pm_home_recent_added">Recently added</string>

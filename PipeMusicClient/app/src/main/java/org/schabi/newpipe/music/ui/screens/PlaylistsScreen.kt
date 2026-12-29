@@ -64,6 +64,7 @@ fun PlaylistsScreen(
     onCreate: (String) -> Unit,
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
+    onOpenFavorites: () -> Unit,
     onPlayFavorites: () -> Unit,
     onShuffleFavorites: () -> Unit
 ) {
@@ -107,6 +108,7 @@ fun PlaylistsScreen(
         item {
             FavoritesRow(
                 favoritesCount = favoritesCount,
+                onOpenFavorites = onOpenFavorites,
                 onPlayFavorites = onPlayFavorites,
                 onShuffleFavorites = onShuffleFavorites
             )
@@ -236,6 +238,7 @@ fun PlaylistsScreen(
 @Composable
 private fun FavoritesRow(
     favoritesCount: Int,
+    onOpenFavorites: () -> Unit,
     onPlayFavorites: () -> Unit,
     onShuffleFavorites: () -> Unit
 ) {
@@ -244,7 +247,7 @@ private fun FavoritesRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .clickable { onPlayFavorites() }
+            .clickable { onOpenFavorites() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

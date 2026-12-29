@@ -227,13 +227,17 @@ play/pause and next; it is hidden under the full-screen player overlay.
 
 - **Home** is a platform-pill row, a two-column quick-access grid (Liked Songs, Local files and up
   to six playlists) and Recently played / Recently added artwork rails. No app title or greeting.
+  The Liked Songs tile opens the scrollable favourites page.
 - **Search** uses a white rounded field. The empty state shows a Browse all grid of coloured
   service tiles, a Jump back in playlist rail and recent searches. Results show service pills.
 - **Your Library** has download/search/Add header actions, filter pills, a hidden-until-toggled
   search field, a count/sort row and row-based song list with 4 dp artwork. Library statistics
   moved to Profile.
 - **Playlists** is a row-based library list with Liked Songs pinned first, square covers, track
-  counts and linked-playlist sync badges.
+  counts and linked-playlist sync badges. Tapping the row opens `FavoritesScreen` (a scrollable
+  list of liked songs with play all/shuffle/download all) while the row's play and shuffle icons
+  remain direct playback actions. The favourites page shares `favoritesOpen` navigation state in
+  `MusicApp` with a back handler and hides the bottom bar like playlist detail.
 - `TileStyle` holds the brand-less gradient pairs used by quick-access and service tiles.
 
 `MusicTheme` and `ColorSchemeFactory` provide nine preset seed colours (Emerald, Aurora, Sunset,
