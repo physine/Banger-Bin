@@ -29,6 +29,7 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.PlaybackException
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.audio.AudioAttributes
+import com.google.android.exoplayer2.source.MediaSource
 import com.squareup.picasso.Picasso
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.data.library.GenreTagMatcher
 import org.schabi.newpipe.music.quality.AudioQuality
 import org.schabi.newpipe.music.stream.AudioStreamResolver
+import org.schabi.newpipe.music.stream.ResolvedAudioInfo
 import org.schabi.newpipe.music.ui.MusicMainActivity
 import java.io.File
 import kotlin.math.max
@@ -69,6 +71,10 @@ class MusicPlayerService : Service(), Player.Listener {
 
     private var noisyReceiver: BroadcastReceiver? = null
     private var loadJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var prefetchingTrackId: Long? = null
+    private var prefetchedTrackId: Long? = null
+    private var prefetchedAudio: ResolvedAudioInfo? = null
     private var tickerJob: Job? = null
     private var artworkJob: Job? = null
     private var sleepJob: Job? = null
@@ -357,6 +363,11 @@ class MusicPlayerService : Service(), Player.Listener {
     private fun playCurrent(positionMs: Long, resetRetry: Boolean = true) {
         val track = queue.current ?: return
         loadJob?.cancel()
+        prefetchJob?.cancel()
+        prefetchingTrackId = null
+        val cachedAudio = prefetchedAudio?.takeIf { prefetchedTrackId == track.id }
+        prefetchedAudio = null
+        prefetchedTrackId = null
         resumeOnFocusGain = false
         val focusGranted = requestAudioFocus()
         if (resetRetry) {
@@ -413,6 +424,7 @@ class MusicPlayerService : Service(), Player.Listener {
             }
             player.playWhenReady = focusGranted
             recordPlayed(track)
+            prefetchNext()
             return
         }
 
@@ -422,6 +434,14 @@ class MusicPlayerService : Service(), Player.Listener {
         player.stop()
         player.clearMediaItems()
         publish()
+        if (cachedAudio != null) {
+            val cachedSource = runCatching { resolver.mediaSource(cachedAudio.streamInfo) }.getOrNull()
+            if (cachedSource != null) {
+                resolving = false
+                startRemotePlayback(track, cachedAudio, cachedSource, positionMs)
+                return
+            }
+        }
         loadJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { resolver.resolve(track) }
@@ -431,30 +451,16 @@ class MusicPlayerService : Service(), Player.Listener {
             }
             resolving = false
             result.onSuccess { resolved ->
-                audioQuality = resolved.quality
-                player.setMediaSource(resolved.mediaSource)
-                player.prepare()
-                if (positionMs > 0) {
-                    player.seekTo(positionMs)
-                }
-                // A pause/focus loss while this stream was resolving must win over the start.
-                player.playWhenReady = focusHeld && !focusLost && !resumeOnFocusGain
-                updateMetadata(track)
-                publish()
-                recordPlayed(track)
-                val genreHints = GenreTagMatcher.fromTags(resolved.streamInfo.tags)
-                if (genreHints.isNotEmpty()) {
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            MusicGraph.tracks.attachAutoGenres(
-                                track.id,
-                                genreHints,
-                                GenreSource.EXTRACTOR,
-                                0.6f
-                            )
-                        }
-                    }
-                }
+                startRemotePlayback(
+                    track = track,
+                    info = ResolvedAudioInfo(
+                        streamInfo = resolved.streamInfo,
+                        durationMs = resolved.durationMs,
+                        quality = resolved.quality
+                    ),
+                    source = resolved.mediaSource,
+                    positionMs = positionMs
+                )
             }.onFailure { throwable ->
                 audioQuality = null
                 errorMessage = friendlyError(throwable)
@@ -463,6 +469,85 @@ class MusicPlayerService : Service(), Player.Listener {
                 publish()
                 updateNotification()
                 Log.w(TAG, "Could not resolve audio for track ${track.id}", throwable)
+            }
+        }
+    }
+
+    private fun startRemotePlayback(
+        track: TrackEntity,
+        info: ResolvedAudioInfo,
+        source: MediaSource,
+        positionMs: Long
+    ) {
+        audioQuality = info.quality
+        player.setMediaSource(source)
+        player.prepare()
+        if (positionMs > 0) {
+            player.seekTo(positionMs)
+        }
+        // A pause/focus loss while this stream was resolving must win over the start.
+        player.playWhenReady = focusHeld && !focusLost && !resumeOnFocusGain
+        updateMetadata(track)
+        publish()
+        recordPlayed(track)
+        val genreHints = GenreTagMatcher.fromTags(info.streamInfo.tags)
+        if (genreHints.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    MusicGraph.tracks.attachAutoGenres(
+                        track.id,
+                        genreHints,
+                        GenreSource.EXTRACTOR,
+                        0.6f
+                    )
+                }
+            }
+        }
+        prefetchNext()
+    }
+
+    /** Extracts the next song's stream info ahead of time so next/auto-advance starts instantly. */
+    private fun prefetchNext() {
+        val current = queue.current
+        val next = queue.peekNext(ignoreRepeatOne = true)
+        if (next == null || current == null || next.id == current.id) {
+            prefetchJob?.cancel()
+            prefetchingTrackId = null
+            prefetchedTrackId = null
+            prefetchedAudio = null
+            return
+        }
+        if (prefetchedTrackId == next.id && prefetchedAudio != null) {
+            return
+        }
+        if (prefetchJob?.isActive == true && prefetchingTrackId == next.id) {
+            return
+        }
+        prefetchJob?.cancel()
+        prefetchingTrackId = null
+        prefetchedTrackId = null
+        prefetchedAudio = null
+        if (MusicGraph.repository.localSourceUri(next) != null || next.remoteUrl.isNullOrBlank()) {
+            return
+        }
+        prefetchingTrackId = next.id
+        prefetchJob = scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { resolver.resolveInfo(next) }
+            }
+            if (!isActive) {
+                return@launch
+            }
+            if (prefetchingTrackId == next.id) {
+                prefetchingTrackId = null
+            }
+            result.onSuccess { info ->
+                if (queue.peekNext(ignoreRepeatOne = true)?.id == next.id) {
+                    prefetchedTrackId = next.id
+                    prefetchedAudio = info
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "Next track prefetch failed (${error.javaClass.simpleName})")
             }
         }
     }
@@ -575,6 +660,7 @@ class MusicPlayerService : Service(), Player.Listener {
             if (wasEmpty) {
                 playCurrent(0)
             } else {
+                prefetchNext()
                 saveQueue()
                 publish()
             }
@@ -630,6 +716,10 @@ class MusicPlayerService : Service(), Player.Listener {
 
     private fun stopPlayback() {
         saveQueue()
+        prefetchJob?.cancel()
+        prefetchingTrackId = null
+        prefetchedTrackId = null
+        prefetchedAudio = null
         player.stop()
         player.clearMediaItems()
         abandonAudioFocus()

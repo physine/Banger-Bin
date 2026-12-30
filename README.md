@@ -56,7 +56,8 @@ region and current upstream extractor support.
   online catalog albums and top songs, or the existing local artist page when the artist is in your
   library or the catalog has no releases for them. Album cards open an album page with the track
   list; tapping a track plays it and continues through the remaining tracks instead of looping the
-  same song.
+  same song. Songs and albums have download buttons, and the next queued song's stream is prefetched
+  so skips start quickly.
 - **Discover** — Daily Mixes, Because You Played and Fresh for You built from listening history,
   local library data and optional online ideas. Pull-to-refresh rotates recent artists/genres,
   deprioritises owned songs and bypasses provider caches.

@@ -18,6 +18,8 @@
     <string name="pm_action_login">Log in</string>
     <string name="pm_action_logout">Log out</string>
     <string name="pm_action_download">Download</string>
+    <string name="pm_action_download_album">Download album</string>
+    <string name="pm_preparing_download">Preparing download…</string>
     <string name="pm_action_download_audio">Download audio</string>
     <string name="pm_action_downloaded">Downloaded</string>
     <string name="pm_action_add_to_playlist">Add to playlist</string>

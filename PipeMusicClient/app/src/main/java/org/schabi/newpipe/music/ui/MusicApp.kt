@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -280,39 +281,73 @@ fun MusicApp(
         playerArtistName = artist
     }
 
+    fun runOnlineDownload(block: suspend () -> String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val progressJob = launch {
+                snackbarHostState.showSnackbar(
+                    message = context.getString(R.string.pm_preparing_download),
+                    duration = SnackbarDuration.Indefinite
+                )
+            }
+            val message = try {
+                block()
+            } catch (cancelled: CancellationException) {
+                progressJob.cancel()
+                throw cancelled
+            } catch (error: Exception) {
+                "That download failed (${error.javaClass.simpleName})."
+            }
+            progressJob.cancel()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     fun playOnlineTracks(artistName: String, titles: List<String>, startIndex: Int) {
         if (titles.isEmpty() || startIndex !in titles.indices) {
             return
         }
         onlineQueueJob?.cancel()
         onlineQueueJob = scope.launch {
-            val resolved = try {
-                MusicGraph.commands.resolveArtistTracks(artistName, titles)
+            val startTitle = titles[startIndex]
+            val startTrack = try {
+                MusicGraph.commands.resolveArtistTrack(artistName, startTitle)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                emptyList()
+                null
             }
-            val queue = ArrayList<TrackEntity>()
-            var queueStart = -1
-            resolved.forEachIndexed { index, track ->
-                if (track != null) {
-                    if (index == startIndex) {
-                        queueStart = queue.size
-                    }
-                    queue.add(track)
-                }
-            }
-            if (queue.isEmpty() || queueStart < 0) {
+            if (startTrack == null) {
                 snackbarHostState.showSnackbar(
-                    context.getString(
-                        R.string.pm_artist_song_unavailable,
-                        titles.getOrElse(startIndex) { "" }
-                    )
+                    context.getString(R.string.pm_artist_song_unavailable, startTitle)
                 )
                 return@launch
             }
-            viewModel.playTracks(context, queue, queueStart)
+            // Start the clicked song immediately; the following songs resolve in the background
+            // and are appended in order, so the first tap never waits for the whole list.
+            viewModel.playTracks(context, listOf(startTrack), 0)
+            for (index in startIndex + 1 until titles.size) {
+                if (!isActive) {
+                    break
+                }
+                val next = try {
+                    MusicGraph.commands.resolveArtistTrack(artistName, titles[index])
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    null
+                }
+                if (!isActive) {
+                    break
+                }
+                if (MusicPlayerController.state.value.queue.none { it.id == startTrack.id }) {
+                    break
+                }
+                if (next != null) {
+                    MusicPlayerController.addToQueue(context, listOf(next))
+                }
+            }
         }
     }
 
@@ -756,6 +791,18 @@ fun MusicApp(
                                 },
                                 onPlayOnlineTracks = { titles, index, artist ->
                                     playOnlineTracks(artist, titles, index)
+                                },
+                                onDownloadOnlineTrack = { artist, title ->
+                                    runOnlineDownload {
+                                        MusicGraph.commands.downloadArtistTrack(artist, title).message
+                                    }
+                                },
+                                onDownloadOnlineAlbum = { artist, albumTitle ->
+                                    runOnlineDownload {
+                                        MusicGraph.commands
+                                            .downloadArtistAlbum(artist, albumTitle)
+                                            .message
+                                    }
                                 }
                             )
                         }
@@ -775,6 +822,28 @@ fun MusicApp(
                                 },
                                 onOpenAlbum = { album ->
                                     albumPageSource = AlbumPageSource.Online(album)
+                                },
+                                onDownloadSong = { song ->
+                                    runOnlineDownload {
+                                        MusicGraph.commands
+                                            .downloadArtistTrack(
+                                                playerArtistName.orEmpty(),
+                                                song.title
+                                            )
+                                            .message
+                                    }
+                                },
+                                onDownloadAlbum = { album ->
+                                    runOnlineDownload {
+                                        MusicGraph.commands
+                                            .downloadArtistAlbum(
+                                                album.artist.ifBlank {
+                                                    playerArtistName.orEmpty()
+                                                },
+                                                album.title
+                                            )
+                                            .message
+                                    }
                                 }
                             )
                         }

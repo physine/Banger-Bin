@@ -32,6 +32,13 @@ data class ResolvedAudio(
     val quality: AudioQuality
 )
 
+/** The expensive extraction result, reusable to build a fresh MediaSource for the next track. */
+data class ResolvedAudioInfo(
+    val streamInfo: StreamInfo,
+    val durationMs: Long,
+    val quality: AudioQuality
+)
+
 data class DownloadableStream(
     val url: String,
     val suffix: String,
@@ -66,16 +73,30 @@ class AudioStreamResolver(context: Context) {
         ExtractorHelper.getNewStreamInfo(serviceId, url)
 
     fun resolve(track: TrackEntity): ResolvedAudio {
+        val info = resolveInfo(track)
+        return ResolvedAudio(
+            mediaSource = mediaSource(info.streamInfo),
+            durationMs = info.durationMs,
+            streamInfo = info.streamInfo,
+            quality = info.quality
+        )
+    }
+
+    /** Fetches the stream info/quality; used to prefetch the next queued song in the background. */
+    fun resolveInfo(track: TrackEntity): ResolvedAudioInfo {
         val url = track.remoteUrl
             ?: throw IllegalStateException(strings.getString(R.string.pm_player_error_no_url))
         val info = loadInfo(track.serviceId, url)
-        val source = AudioPlaybackResolver(appContext, dataSource).resolve(info)
+        val duration = if (info.duration > 0) info.duration * 1000 else track.durationMs
+        return ResolvedAudioInfo(info, duration, describeQuality(info))
+    }
+
+    /** Rebuilds a MediaSource from previously resolved info (cheap compared with extraction). */
+    fun mediaSource(info: StreamInfo): MediaSource =
+        AudioPlaybackResolver(appContext, dataSource).resolve(info)
             ?: throw IllegalStateException(
                 strings.getString(R.string.pm_player_error_no_audio)
             )
-        val duration = if (info.duration > 0) info.duration * 1000 else track.durationMs
-        return ResolvedAudio(source, duration, info, describeQuality(info))
-    }
 
     /**
      * Mirrors the filtering and selection that [AudioPlaybackResolver] applies so the badge names

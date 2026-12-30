@@ -232,11 +232,11 @@ class PlaybackQueue(initial: List<TrackEntity> = emptyList(), startIndex: Int = 
         return true
     }
 
-    fun peekNext(): TrackEntity? {
+    fun peekNext(ignoreRepeatOne: Boolean = false): TrackEntity? {
         if (items.isEmpty()) {
             return null
         }
-        if (repeatMode == REPEAT_ONE) {
+        if (!ignoreRepeatOne && repeatMode == REPEAT_ONE) {
             return current
         }
         if (shuffle) {

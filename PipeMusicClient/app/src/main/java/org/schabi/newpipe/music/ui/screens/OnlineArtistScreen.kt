@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +57,9 @@ fun OnlineArtistScreen(
     loading: Boolean,
     onBack: () -> Unit,
     onPlaySongs: (List<CommandArtistTrack>, Int) -> Unit,
-    onOpenAlbum: (CommandAlbum) -> Unit
+    onOpenAlbum: (CommandAlbum) -> Unit,
+    onDownloadSong: (CommandArtistTrack) -> Unit,
+    onDownloadAlbum: (CommandAlbum) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -198,6 +203,21 @@ fun OnlineArtistScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                        IconButton(
+                                            onClick = { onDownloadAlbum(album) },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .align(Alignment.End)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = stringResource(
+                                                    R.string.pm_action_download_album
+                                                ),
+                                                tint = colors.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -259,6 +279,19 @@ fun OnlineArtistScreen(
                                         text = formatDuration(track.durationMs),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDownloadSong(track) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(
+                                            R.string.pm_action_download
+                                        ),
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }

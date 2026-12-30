@@ -18,10 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,7 +73,9 @@ fun AlbumDetailScreen(
     player: PlayerUiState,
     onBack: () -> Unit,
     onPlayLocalTrack: (List<TrackEntity>, Int) -> Unit,
-    onPlayOnlineTracks: (titles: List<String>, startIndex: Int, artist: String) -> Unit
+    onPlayOnlineTracks: (titles: List<String>, startIndex: Int, artist: String) -> Unit,
+    onDownloadOnlineTrack: (artist: String, title: String) -> Unit,
+    onDownloadOnlineAlbum: (artist: String, albumTitle: String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val initialTitle = when (source) {
@@ -253,6 +258,32 @@ fun AlbumDetailScreen(
                                         color = colors.onSurfaceVariant
                                     )
                                 }
+                                if (source is AlbumPageSource.Online) {
+                                    Spacer(Modifier.height(6.dp))
+                                    val albumArtist = artist.ifBlank { source.album.artist }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDownloadOnlineAlbum(albumArtist, title)
+                                        },
+                                        contentPadding = PaddingValues(
+                                            horizontal = 12.dp,
+                                            vertical = 4.dp
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(
+                                                R.string.pm_action_download_album
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -328,6 +359,24 @@ fun AlbumDetailScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant
                                     )
+                                }
+                                if (source is AlbumPageSource.Online) {
+                                    val albumArtist = artist.ifBlank { source.album.artist }
+                                    IconButton(
+                                        onClick = {
+                                            onDownloadOnlineTrack(albumArtist, row.title)
+                                        },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = stringResource(
+                                                R.string.pm_action_download
+                                            ),
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

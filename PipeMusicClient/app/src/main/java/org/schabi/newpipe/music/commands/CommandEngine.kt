@@ -3,11 +3,6 @@ package org.schabi.newpipe.music.commands
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -110,32 +105,53 @@ class CommandEngine(
         return materializeCandidates(candidates).firstOrNull()
     }
 
-    /**
-     * Resolves a list of artist/top-song or album tracks while preserving input order. Results for
-     * tracks that cannot be matched are null so the caller can choose the clicked start track.
-     */
-    suspend fun resolveArtistTracks(
+    /** Queues a single song from an artist/album page through the normal download pipeline. */
+    suspend fun downloadArtistTrack(
         artistName: String,
-        titles: List<String>
-    ): List<TrackEntity?> = coroutineScope {
-        if (titles.isEmpty()) {
-            return@coroutineScope emptyList()
+        title: String,
+        onProgress: (String) -> Unit = {}
+    ): CommandOutcome {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) {
+            return CommandOutcome("Tell me which song to download.")
         }
-        val semaphore = Semaphore(MAX_QUEUE_RESOLVE_PARALLEL)
-        titles.map { title ->
-            async {
-                semaphore.withPermit {
-                    try {
-                        resolveArtistTrack(artistName, title)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(TAG, "Queue track resolution failed (${error.javaClass.simpleName})")
-                        null
-                    }
-                }
-            }
-        }.awaitAll()
+        val track = resolveArtistTrack(artistName, cleanTitle)
+            ?: return CommandOutcome("I couldn't find \"$cleanTitle\" to download.")
+        return executePreparedTracks(
+            CommandPreparation.Tracks(
+                tracks = listOf(preparedFromTrack(track)),
+                lossless = false,
+                summary = ""
+            ),
+            onProgress
+        )
+    }
+
+    /** Resolves and queues every track of a named album from an artist/album page. */
+    suspend fun downloadArtistAlbum(
+        artistName: String,
+        albumTitle: String,
+        onProgress: (String) -> Unit = {}
+    ): CommandOutcome {
+        val cleanAlbum = albumTitle.trim()
+        if (cleanAlbum.isEmpty()) {
+            return CommandOutcome("Tell me which album to download.")
+        }
+        val plan = CommandPlan(
+            intent = CommandIntent.DOWNLOAD_ALBUM,
+            params = CommandParams(
+                artist = artistName.trim().takeIf { it.isNotEmpty() },
+                albums = listOf(cleanAlbum),
+                rawCommand = "Download album $cleanAlbum"
+            ),
+            confidence = 1f
+        )
+        val preparation = prepareAlbumDownload(plan, onProgress)
+        return when (preparation) {
+            is CommandPreparationOutcome.Failed -> CommandOutcome(preparation.message)
+            is CommandPreparationOutcome.Ready ->
+                executeDownload(plan, preparation.preparation, onProgress)
+        }
     }
 
     suspend fun parse(raw: String): CommandParseOutcome {
@@ -2752,7 +2768,6 @@ class CommandEngine(
         const val MAX_CRUD_TRACKS = 50
         const val MAX_ALBUMS_PER_DOWNLOAD = 8
         const val MAX_ALBUM_TRACKS = 120
-        const val MAX_QUEUE_RESOLVE_PARALLEL = 3
         const val MAX_RADIO_TRACKS = 25
         const val DEFAULT_ARTIST_TOP_COUNT = 20
         const val LIBRARY_MATCH_THRESHOLD = 0.55

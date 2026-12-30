@@ -225,14 +225,19 @@ artists not played, liked or text).
   the selected ones. `AlbumCatalog.artistProfile` also supplies the artist page opened from the full
   player (catalog albums/top songs); if the online lookup fails or has no releases, the player falls
   back to the existing local `ArtistDetailScreen` via `LibraryQueryRepository.artistIdByName`.
-  Tapping a top song resolves the whole list through `CommandEngine.resolveArtistTracks` (bounded
-  parallel resolution, input order preserved) and starts playback at the tapped song, so the rest
-  of the list forms a real queue rather than a one-track repeat. Album cards
+  `MusicApp` starts playback with the tapped top song as soon as that one is resolved, then
+  resolves the following songs in order in the background and appends them via
+  `MusicPlayerController.addToQueue`; a queue-identity guard stops stale appends after a new queue
+  starts. Album cards
   on the artist page open `AlbumDetailScreen` with an `AlbumPageSource`: online albums fetch their
   track list from `AlbumCatalog.albumTracks`, while local albums use the new
   `LibraryQueryRepository.albumDetail` snapshot; local album tracks play directly from Room and
-  online tracks go through `CommandEngine.resolveArtistTracks`, queueing the album from the tapped
-  index.
+  online tracks follow the same immediate-first/background-append queueing path. Online song and
+  album download buttons call `CommandEngine.downloadArtistTrack` / `downloadArtistAlbum`, which
+  reuse the normal resolve/queue download pipeline. `MusicPlayerService` extracts the next queued
+  remote track's stream info (`AudioStreamResolver.resolveInfo`) while the current track plays and
+  rebuilds a fresh MediaSource when it advances, so skip/auto-advance avoids a fresh extraction;
+  stale or failed prefetches fall back to the normal resolver.
 - App volume is a persisted 0–1 preference applied to ExoPlayer's `player.volume` by the service,
   independent of `AudioManager`/system media volume. The service collects the preference flow so
   the full-player slider and voice `volume`/`mute` commands take effect immediately, and restores

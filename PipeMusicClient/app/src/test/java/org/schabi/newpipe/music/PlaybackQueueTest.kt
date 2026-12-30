@@ -35,6 +35,18 @@ class PlaybackQueueTest {
     }
 
     @Test
+    fun `peekNext can ignore repeat one for manual skip prefetch`() {
+        val queue = queue()
+        queue.setRepeatMode(PlaybackQueue.REPEAT_ONE)
+        assertEquals(1L, queue.peekNext()?.id)
+        assertEquals(2L, queue.peekNext(ignoreRepeatOne = true)?.id)
+
+        queue.jumpTo(2)
+        queue.setRepeatMode(PlaybackQueue.REPEAT_OFF)
+        assertNull(queue.peekNext(ignoreRepeatOne = true))
+    }
+
+    @Test
     fun `removing a queued track keeps the current song`() {
         val queue = queue()
         queue.jumpTo(1)
