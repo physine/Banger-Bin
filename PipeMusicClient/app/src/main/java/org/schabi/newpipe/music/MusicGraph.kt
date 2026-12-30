@@ -10,6 +10,7 @@ import org.schabi.newpipe.music.data.library.AudioFileRepository
 import org.schabi.newpipe.music.data.library.LibraryQueryRepository
 import org.schabi.newpipe.music.data.library.PlaylistRepository
 import org.schabi.newpipe.music.data.library.TrackRepository
+import org.schabi.newpipe.music.commands.AlbumCatalog
 import org.schabi.newpipe.music.commands.CommandEngine
 import org.schabi.newpipe.music.discovery.DiscoveryRepository
 import org.schabi.newpipe.music.discovery.LastFmKeyStore
@@ -59,6 +60,7 @@ object MusicGraph {
     @SuppressLint("StaticFieldLeak") // Holds the application context for the command engine.
     lateinit var commands: CommandEngine
         private set
+    val albumCatalog: AlbumCatalog by lazy { AlbumCatalog() }
 
     fun init(context: Context) {
         if (initialized) {
@@ -97,7 +99,8 @@ object MusicGraph {
                 search = search,
                 preferences = preferences,
                 keyStore = deepseekKeys,
-                discovery = discovery
+                discovery = discovery,
+                albumCatalog = albumCatalog
             )
             initialized = true
         }

@@ -45,13 +45,16 @@ region and current upstream extractor support.
 
 - **Music-first Android app** — dark Compose UI with a persistent mini-player, full-screen player,
   queue editing, sleep timer, background playback, and an independent **in-app volume** that can go
-  quieter than the phone's minimum media volume.
+  quieter than the phone's minimum media volume. Tap the artist name in the full player to open an
+  artist page with albums and top songs.
 - **Multi-service streaming and downloads** — YouTube, SoundCloud, Bandcamp, BiliBili, Niconico,
   PeerTube and media.ccc.de through the PipeMusicExtractor engine; configurable folder templates,
   per-playlist/per-channel rules, sequential batch downloads, and failed-download retry/cleanup.
 - **Your own library** — local files indexed in place through the Storage Access Framework,
   artist/album/genre browsing, liked songs, playlists, listening history, recently played/added,
-  genre filters, and local-first search.
+  genre filters, and local-first search. Artist names in the full player open a details screen:
+  online catalog albums and top songs, or the existing local artist page when the artist is in your
+  library or the catalog has no releases for them.
 - **Discover** — Daily Mixes, Because You Played and Fresh for You built from listening history,
   local library data and optional online ideas. Pull-to-refresh rotates recent artists/genres,
   deprioritises owned songs and bypasses provider caches.

@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -56,6 +57,8 @@ import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
+import org.schabi.newpipe.music.commands.ArtistCatalogProfile
+import org.schabi.newpipe.music.commands.CommandArtistTrack
 import org.schabi.newpipe.music.commands.CommandLibraryFilter
 import org.schabi.newpipe.music.discovery.DiscoveryOwnership
 import org.schabi.newpipe.music.download.DownloadRuleKeys
@@ -87,6 +90,7 @@ import org.schabi.newpipe.music.ui.screens.HomeScreen
 import org.schabi.newpipe.music.ui.screens.LibraryFilter
 import org.schabi.newpipe.music.ui.screens.LibraryScreen
 import org.schabi.newpipe.music.ui.screens.MetadataEnrichmentScreen
+import org.schabi.newpipe.music.ui.screens.OnlineArtistScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistDetailScreen
 import org.schabi.newpipe.music.ui.screens.PlaylistsScreen
 import org.schabi.newpipe.music.ui.screens.ProfileScreen
@@ -245,6 +249,49 @@ fun MusicApp(
     var actionTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var actionPlaylistId by remember { mutableStateOf<Long?>(null) }
     var genreEditTrack by remember { mutableStateOf<TrackEntity?>(null) }
+    var playerArtistName by rememberSaveable { mutableStateOf<String?>(null) }
+    var playerArtistProfile by remember { mutableStateOf<ArtistCatalogProfile?>(null) }
+    var playerArtistLoading by remember { mutableStateOf(false) }
+    var playerArtistRequest by remember { mutableIntStateOf(0) }
+
+    fun clearOnlineArtist() {
+        playerArtistName = null
+        playerArtistProfile = null
+        playerArtistLoading = false
+    }
+
+    fun openArtistFromPlayer() {
+        val track = player.current ?: return
+        val artist = (track.primaryArtistName?.takeIf { it.isNotBlank() } ?: track.artist).trim()
+        if (artist.isEmpty()) {
+            return
+        }
+        showPlayer = false
+        artistDetailId = null
+        playerArtistProfile = null
+        playerArtistLoading = true
+        playerArtistRequest++
+        playerArtistName = artist
+    }
+
+    fun playOnlineArtistSong(artistName: String, song: CommandArtistTrack) {
+        scope.launch {
+            val track = try {
+                MusicGraph.commands.resolveArtistTrack(artistName, song.title)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                null
+            }
+            if (track != null) {
+                viewModel.playTracks(context, listOf(track), 0)
+            } else {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.pm_artist_song_unavailable, song.title)
+                )
+            }
+        }
+    }
 
     val activeDownloads = tracks.count {
         it.downloadState == DOWNLOADING || it.downloadState == DOWNLOAD_QUEUED
@@ -280,6 +327,48 @@ fun MusicApp(
     }
     val genreDetail by genreFlow.collectAsStateWithLifecycle(null)
 
+    LaunchedEffect(playerArtistName, playerArtistRequest) {
+        val name = playerArtistName ?: return@LaunchedEffect
+        playerArtistLoading = true
+        playerArtistProfile = null
+        val online = try {
+            viewModel.artistCatalogProfile(name)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            null
+        }
+        if (playerArtistName != name) {
+            return@LaunchedEffect
+        }
+        if (online != null && (online.albums.isNotEmpty() || online.topTracks.isNotEmpty())) {
+            playerArtistProfile = online
+            playerArtistLoading = false
+            return@LaunchedEffect
+        }
+        // An online artist entry with no releases is not useful when the artist is already in the
+        // local library; fall through and prefer the existing local detail screen.
+        val localId = try {
+            viewModel.artistIdByName(name)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            null
+        }
+        if (playerArtistName != name) {
+            return@LaunchedEffect
+        }
+        if (localId != null) {
+            playerArtistName = null
+            playerArtistLoading = false
+            artistDetailId = localId
+        } else if (online != null) {
+            playerArtistProfile = online
+            playerArtistLoading = false
+        } else {
+            playerArtistLoading = false
+        }
+    }
 
     fun showDownloadFeedback(feedback: DownloadFeedback) {
         scope.launch {
@@ -455,6 +544,7 @@ fun MusicApp(
         artistDetailId = null
         genreDetailId = null
         favoritesOpen = false
+        clearOnlineArtist()
     }
 
     fun openSearchFromCommand(query: String, serviceId: Int?) {
@@ -465,6 +555,7 @@ fun MusicApp(
         artistDetailId = null
         genreDetailId = null
         favoritesOpen = false
+        clearOnlineArtist()
         if (serviceId != null) {
             viewModel.selectService(serviceId)
         }
@@ -479,6 +570,7 @@ fun MusicApp(
         artistDetailId = null
         genreDetailId = null
         favoritesOpen = false
+        clearOnlineArtist()
         libraryFilter = LibraryFilter.ALL
         commandLibraryFilter = filter
     }
@@ -534,6 +626,7 @@ fun MusicApp(
             artistDetailId = null
             genreDetailId = null
             favoritesOpen = false
+            clearOnlineArtist()
             viewModel.openLink(context, url)
             onConsumedUrl()
         }
@@ -548,6 +641,7 @@ fun MusicApp(
             artistDetailId = null
             genreDetailId = null
             favoritesOpen = false
+            clearOnlineArtist()
             viewModel.searchFor(query)
             onConsumedQuery()
         }
@@ -557,31 +651,42 @@ fun MusicApp(
         // Error remains visible in the player until the user interacts again.
     }
 
+    BackHandler(enabled = !showPlayer && playerArtistName != null) {
+        clearOnlineArtist()
+    }
     BackHandler(enabled = showCommandSheet) {
         showCommandSheet = false
         commandViewModel.reset()
     }
     BackHandler(enabled = showPlayer) { showPlayer = false }
-    BackHandler(enabled = !showPlayer && artistDetailId != null) {
+    BackHandler(
+        enabled = !showPlayer && playerArtistName == null && artistDetailId != null
+    ) {
         artistDetailId = null
     }
-    BackHandler(enabled = !showPlayer && artistDetailId == null && genreDetailId != null) {
+    BackHandler(
+        enabled = !showPlayer && playerArtistName == null &&
+            artistDetailId == null && genreDetailId != null
+    ) {
         genreDetailId = null
     }
     BackHandler(
-        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+        enabled = !showPlayer && playerArtistName == null &&
+            artistDetailId == null && genreDetailId == null &&
             detailPlaylistId != null
     ) {
         detailPlaylistId = null
     }
     BackHandler(
-        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+        enabled = !showPlayer && playerArtistName == null &&
+            artistDetailId == null && genreDetailId == null &&
             detailPlaylistId == null && favoritesOpen
     ) {
         favoritesOpen = false
     }
     BackHandler(
-        enabled = !showPlayer && artistDetailId == null && genreDetailId == null &&
+        enabled = !showPlayer && playerArtistName == null &&
+            artistDetailId == null && genreDetailId == null &&
             detailPlaylistId == null && !favoritesOpen && tab != 0
     ) {
         tab = 0
@@ -611,6 +716,18 @@ fun MusicApp(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     when {
+                        playerArtistName != null -> {
+                            OnlineArtistScreen(
+                                artistName = playerArtistName.orEmpty(),
+                                profile = playerArtistProfile,
+                                loading = playerArtistLoading,
+                                onBack = { clearOnlineArtist() },
+                                onPlaySong = { song ->
+                                    playOnlineArtistSong(playerArtistName.orEmpty(), song)
+                                }
+                            )
+                        }
+
                         artistDetailId != null -> {
                             ArtistDetailScreen(
                                 detail = artistDetail,
@@ -1077,6 +1194,7 @@ fun MusicApp(
                             onSleep = { showSleepSheet = true },
                             appVolume = appVolume,
                             onAppVolumeChange = { MusicGraph.preferences.setAppVolume(it) },
+                            onArtistClick = { openArtistFromPlayer() },
                             partLabel = partPosition?.let { position ->
                                 if (position.count != null) {
                                     stringResource(
@@ -1122,6 +1240,7 @@ fun MusicApp(
                         artistDetailId = null
                         genreDetailId = null
                         favoritesOpen = false
+                        clearOnlineArtist()
                         showPlayer = false
                     }
                 )

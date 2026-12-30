@@ -158,6 +158,27 @@ data class CommandAlbumTrack(
     val durationMs: Long = 0L
 )
 
+/** Artist profile assembled from Deezer metadata for the artist page opened from the player. */
+data class ArtistCatalogProfile(
+    val artist: CommandArtist,
+    val albums: List<CommandAlbum>,
+    val topTracks: List<CommandArtistTrack>
+)
+
+data class CommandArtist(
+    val id: String,
+    val name: String,
+    val imageUrl: String? = null
+)
+
+data class CommandArtistTrack(
+    val title: String,
+    val artist: String = "",
+    val albumTitle: String? = null,
+    val artworkUrl: String? = null,
+    val durationMs: Long = 0L
+)
+
 data class PreparedAlbum(
     val album: CommandAlbum,
     val tracks: List<CommandAlbumTrack>

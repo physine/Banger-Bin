@@ -219,10 +219,13 @@ artists not played, liked or text).
   every frame.
 - The queue is persisted; after a service restart the queue is restored in a paused state.
 - `AlbumCatalog` queries Deezer's public artist/album/track endpoints and caches results in memory.
-  `CommandEngine` uses it only for album title lists and track metadata; each track is still
-  matched through the normal Room/extractor search path before `AudioDownloadWorker` queues it.
-  The command sheet's `AlbumList` state holds tickable albums and calls
-  `CommandViewModel.downloadAlbums` for the selected ones.
+  `CommandEngine` uses it for album title lists and track metadata; each track is still matched
+  through the normal Room/extractor search path before `AudioDownloadWorker` queues it. The command
+  sheet's `AlbumList` state holds tickable albums and calls `CommandViewModel.downloadAlbums` for
+  the selected ones. `AlbumCatalog.artistProfile` also supplies the artist page opened from the full
+  player (catalog albums/top songs); if the online lookup fails or has no releases, the player falls
+  back to the existing local `ArtistDetailScreen` via `LibraryQueryRepository.artistIdByName`.
+  Tapping an online top song resolves it through `CommandEngine.resolveArtistTrack`.
 - App volume is a persisted 0–1 preference applied to ExoPlayer's `player.volume` by the service,
   independent of `AudioManager`/system media volume. The service collects the preference flow so
   the full-player slider and voice `volume`/`mute` commands take effect immediately, and restores

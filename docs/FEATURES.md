@@ -99,8 +99,13 @@ GitHub sync, supported services, open source licences and version information.
 - Full player shows large artwork, a back arrow, title, artist, a visible source/codec/bitrate (or
   Lossless) badge, a draggable progress bar, larger shuffle/previous/play/next/repeat controls,
   an **App volume** slider, plus favourite, add to playlist, download, queue and sleep timer.
-  Swipe the artwork left to play the next song or right to play the previous one; it follows the
-  finger with a subtle scale/tilt, then slides out or springs back.
+  Tap the artist name in the top bar (or the artist line under the title when there is no album) to
+  open the artist page. Swipe the artwork left to play the next song or right to play the previous
+  one; it follows the finger with a subtle scale/tilt, then slides out or springs back.
+- Tapping the artist in the full player opens either the existing local **Artist** page (library
+  albums/songs) or an online artist page with albums and top songs from the Deezer catalog. Online
+  top songs resolve through the same local-first search and playback pipeline when tapped. If the
+  online lookup fails or returns no releases, the local artist page is used when available.
 - **App volume** is a persisted ExoPlayer gain from 0–100%, independent of the device's system
   media volume, so quiet listening is possible even when Android's minimum media volume is too
   loud. It applies immediately during playback, survives service restarts, and is also controlled

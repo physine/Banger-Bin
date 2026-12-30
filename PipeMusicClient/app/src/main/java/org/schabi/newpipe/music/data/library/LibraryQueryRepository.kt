@@ -237,6 +237,21 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
         }.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
+    /** Finds a library artist by display name, used after an artist tap from the full player. */
+    suspend fun artistIdByName(name: String): Long? {
+        val target = MetadataNormalizer.normalizeName(name)
+        if (target.isEmpty()) {
+            return null
+        }
+        val artists = artistDao.getAll()
+        return artists.firstOrNull {
+            MetadataNormalizer.normalizeName(it.name) == target
+        }?.artistId ?: artists.firstOrNull { artist ->
+            val candidate = MetadataNormalizer.normalizeName(artist.name)
+            candidate.isNotEmpty() && (candidate.contains(target) || target.contains(candidate))
+        }?.artistId
+    }
+
     suspend fun artistDetail(artistId: Long): ArtistDetail? {
         val snapshot = snapshot()
         val artist = snapshot.artists.firstOrNull { it.artistId == artistId } ?: return null

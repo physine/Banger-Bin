@@ -33,6 +33,7 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.music.MusicGraph
+import org.schabi.newpipe.music.commands.ArtistCatalogProfile
 import org.schabi.newpipe.music.data.MusicAccountService
 import org.schabi.newpipe.music.data.db.DOWNLOAD_QUEUED
 import org.schabi.newpipe.music.data.db.DOWNLOADING
@@ -188,6 +189,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun artistDetail(artistId: Long): Flow<ArtistDetail?> =
         MusicGraph.library.observeArtistDetail(artistId)
+
+    suspend fun artistIdByName(name: String): Long? =
+        MusicGraph.library.artistIdByName(name)
+
+    suspend fun artistCatalogProfile(name: String): ArtistCatalogProfile? =
+        MusicGraph.albumCatalog.artistProfile(name)
 
     fun genreDetail(genreId: Long): Flow<GenreDetail?> =
         MusicGraph.library.observeGenreDetail(genreId)

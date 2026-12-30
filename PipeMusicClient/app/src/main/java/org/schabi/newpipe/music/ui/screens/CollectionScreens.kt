@@ -313,7 +313,7 @@ fun GenreDetailScreen(
 }
 
 @Composable
-private fun CollectionTopBar(label: String, onBack: () -> Unit) {
+internal fun CollectionTopBar(label: String, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier

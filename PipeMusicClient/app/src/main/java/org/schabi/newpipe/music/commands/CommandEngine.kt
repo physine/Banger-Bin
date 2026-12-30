@@ -44,11 +44,11 @@ class CommandEngine(
     private val search: MusicSearchRepository,
     private val preferences: MusicPreferences,
     keyStore: DeepSeekKeyStore,
-    private val discovery: DiscoveryRepository
+    private val discovery: DiscoveryRepository,
+    private val albumCatalog: AlbumCatalog = AlbumCatalog()
 ) {
     private val localParser = CommandLocalParser()
     private val aiPlanner = CommandAiPlanner(keyStore, preferences)
-    private val albumCatalog = AlbumCatalog()
     private val historyDao = db.commandHistoryDao()
     private val playlistDao = db.playlistDao()
     private val trackDao = db.trackDao()
@@ -79,6 +79,31 @@ class CommandEngine(
     }
 
     suspend fun clearHistory() = historyDao.clear()
+
+    /**
+     * Resolves a song tapped on the online artist page through the same local-first search and
+     * materialization path as commands. Returns null when no playable match can be found.
+     */
+    suspend fun resolveArtistTrack(artistName: String, title: String): TrackEntity? {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) {
+            return null
+        }
+        val cleanArtist = artistName.trim()
+        val plan = CommandPlan(
+            intent = CommandIntent.PLAY,
+            params = CommandParams(
+                artist = cleanArtist.takeIf { it.isNotEmpty() },
+                title = cleanTitle,
+                query = listOf(cleanArtist, cleanTitle)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+            ),
+            confidence = 1f
+        )
+        val candidates = resolvePlaybackCandidates(plan) {}
+        return materializeCandidates(candidates).firstOrNull()
+    }
 
     suspend fun parse(raw: String): CommandParseOutcome {
         val original = raw.trim()

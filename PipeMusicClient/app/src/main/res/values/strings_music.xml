@@ -155,6 +155,13 @@
     <string name="pm_genre_top_artists">Top artists</string>
     <string name="pm_artist_no_songs_title">No songs by this artist</string>
     <string name="pm_artist_no_songs_desc">Songs credited to this artist will appear here.</string>
+    <string name="pm_artist_profile_summary">%1$d albums · %2$d top songs</string>
+    <string name="pm_artist_top_songs">Top songs</string>
+    <string name="pm_artist_unavailable_title">Artist details unavailable</string>
+    <string name="pm_artist_unavailable_desc">Check your connection and try again.</string>
+    <string name="pm_artist_no_online_title">No albums or songs found</string>
+    <string name="pm_artist_no_online_desc">This artist doesn’t have any catalog releases to show yet.</string>
+    <string name="pm_artist_song_unavailable">Couldn’t find “%1$s”.</string>
     <string name="pm_genre_no_songs_title">No songs in this genre</string>
     <string name="pm_genre_no_songs_desc">Assign this genre to songs from the ⋮ menu on any song.</string>
     <string name="pm_genres_dialog_title">Genres</string>

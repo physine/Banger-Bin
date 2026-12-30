@@ -22,7 +22,9 @@ class AlbumCatalog(
     private val http: OkHttpClient = defaultHttpClient
 ) {
 
+    private val artistCache = ConcurrentHashMap<String, ArtistRef>()
     private val artistAlbumsCache = ConcurrentHashMap<String, List<CommandAlbum>>()
+    private val artistTopTracksCache = ConcurrentHashMap<String, List<CommandArtistTrack>>()
     private val albumTracksCache = ConcurrentHashMap<String, List<CommandAlbumTrack>>()
 
     suspend fun albumsByArtist(artistQuery: String, limit: Int = 40): List<CommandAlbum> {
@@ -60,6 +62,29 @@ class AlbumCatalog(
             albums
         }
         return cached.take(limit.coerceAtLeast(1))
+    }
+
+    suspend fun artistProfile(
+        artistQuery: String,
+        albumLimit: Int = 40,
+        trackLimit: Int = 10
+    ): ArtistCatalogProfile? {
+        val clean = artistQuery.trim()
+        if (clean.isEmpty()) {
+            return null
+        }
+        val artist = findArtist(clean) ?: return null
+        val albums = albumsByArtist(clean, albumLimit)
+        val topTracks = topTracks(artist.id, trackLimit)
+        return ArtistCatalogProfile(
+            artist = CommandArtist(
+                id = artist.id,
+                name = artist.name,
+                imageUrl = artist.imageUrl
+            ),
+            albums = albums,
+            topTracks = topTracks
+        )
     }
 
     /**
@@ -119,7 +144,43 @@ class AlbumCatalog(
         return tracks
     }
 
+    private suspend fun topTracks(artistId: String, limit: Int): List<CommandArtistTrack> {
+        val cleanId = artistId.trim()
+        if (cleanId.isEmpty()) {
+            return emptyList()
+        }
+        val cacheKey = "$cleanId|${limit.coerceIn(1, 50)}"
+        artistTopTracksCache[cacheKey]?.let { return it }
+        val json = getJson(
+            "$DEEZER/artist/$cleanId/top?limit=${limit.coerceIn(1, 50)}"
+        ) ?: return emptyList()
+        val data = json.optJSONArray("data") ?: return emptyList()
+        val tracks = (0 until data.length()).mapNotNull { index ->
+            val item = data.optJSONObject(index) ?: return@mapNotNull null
+            val title = item.optString("title", "").trim()
+            if (title.isEmpty()) {
+                null
+            } else {
+                val album = item.optJSONObject("album")
+                val artwork = listOf("cover_xl", "cover_big", "cover_medium", "cover_small")
+                    .mapNotNull { key -> album?.optString(key, "")?.trim() }
+                    .firstOrNull { it.isNotEmpty() }
+                CommandArtistTrack(
+                    title = title,
+                    artist = item.optJSONObject("artist")?.optString("name", "").orEmpty().trim(),
+                    albumTitle = album?.optString("title", "")?.trim()?.takeIf { it.isNotEmpty() },
+                    artworkUrl = artwork,
+                    durationMs = item.optLong("duration", 0L).coerceAtLeast(0L) * 1000L
+                )
+            }
+        }
+        artistTopTracksCache[cacheKey] = tracks
+        return tracks
+    }
+
     private suspend fun findArtist(query: String): ArtistRef? {
+        val key = MetadataNormalizer.normalizeName(query)
+        artistCache[key]?.let { return it }
         val json = getJson("$DEEZER/search/artist?q=${enc(query)}&limit=5") ?: return null
         val data = json.optJSONArray("data") ?: return null
         val target = MetadataNormalizer.normalizeName(query)
@@ -130,19 +191,28 @@ class AlbumCatalog(
             if (id <= 0L || name.isEmpty()) {
                 null
             } else {
+                val image = listOf("picture_xl", "picture_big", "picture_medium")
+                    .mapNotNull { field -> item.optString(field, "").trim().takeIf { it.isNotEmpty() } }
+                    .firstOrNull()
                 val normalized = MetadataNormalizer.normalizeName(name)
+                val compact = CommandArtistMatcher.compactNameSimilarity(query, name)
                 val score = when {
                     normalized == target -> 4.0
-                    normalized.startsWith(target) || target.startsWith(normalized) -> 2.0
+                    compact >= MIN_ARTIST_SIMILARITY -> compact
                     else -> DiscoveryMatch.artistSimilarity(query, name, "")
                 }
-                Triple(ArtistRef(id.toString(), name), score, normalized == target)
+                Triple(ArtistRef(id.toString(), name, image), score, normalized == target)
             }
         }.maxWithOrNull(
             compareBy<Triple<ArtistRef, Double, Boolean>> { it.second }
                 .thenBy { it.third }
         )
-        return best?.first
+        if (best == null || best.second < MIN_ARTIST_SIMILARITY) {
+            return null
+        }
+        val artist = best.first
+        artistCache[key] = artist
+        return artist
     }
 
     private fun matchAlbum(
@@ -230,10 +300,15 @@ class AlbumCatalog(
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private data class ArtistRef(val id: String, val name: String)
+    private data class ArtistRef(
+        val id: String,
+        val name: String,
+        val imageUrl: String? = null
+    )
 
     companion object {
         const val DEEZER = "https://api.deezer.com"
+        private const val MIN_ARTIST_SIMILARITY = 0.82
         private const val MAX_ALBUM_PAGES = 3
 
         val defaultHttpClient: OkHttpClient by lazy {

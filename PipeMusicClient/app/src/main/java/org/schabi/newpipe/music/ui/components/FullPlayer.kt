@@ -125,7 +125,9 @@ fun FullPlayer(
     onSwipePrevious: (() -> Unit)? = null,
     /** In-app gain from 0..1, independent of the device's system media volume. */
     appVolume: Float = 1f,
-    onAppVolumeChange: (Float) -> Unit = {}
+    onAppVolumeChange: (Float) -> Unit = {},
+    /** Opens the artist detail page when the artist name is tapped. */
+    onArtistClick: (() -> Unit)? = null
 ) {
     val track = state.current ?: return
     val colors = MaterialTheme.colorScheme
@@ -218,9 +220,17 @@ fun FullPlayer(
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        color = if (onArtistClick != null) {
+                            colors.primary
+                        } else {
+                            colors.onSurfaceVariant.copy(alpha = 0.7f)
+                        },
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(
+                            enabled = onArtistClick != null,
+                            onClick = { onArtistClick?.invoke() }
+                        )
                     )
                 }
                 IconButton(onClick = onQueue) {
@@ -265,12 +275,23 @@ fun FullPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
+                    val secondaryLine = track.album.ifBlank { track.artist }
+                    val secondaryIsArtist = track.album.isBlank()
                     Text(
-                        text = track.album.ifBlank { track.artist },
+                        text = secondaryLine,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+                        color = if (secondaryIsArtist && onArtistClick != null) {
+                            colors.primary
+                        } else {
+                            colors.onSurfaceVariant
+                        },
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (secondaryIsArtist && onArtistClick != null) {
+                            Modifier.clickable { onArtistClick?.invoke() }
+                        } else {
+                            Modifier
+                        }
                     )
                 }
                 IconButton(onClick = onToggleFavorite, modifier = Modifier.size(56.dp)) {
