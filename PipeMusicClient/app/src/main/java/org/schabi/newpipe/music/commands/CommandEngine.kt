@@ -3,6 +3,11 @@ package org.schabi.newpipe.music.commands
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -103,6 +108,34 @@ class CommandEngine(
         )
         val candidates = resolvePlaybackCandidates(plan) {}
         return materializeCandidates(candidates).firstOrNull()
+    }
+
+    /**
+     * Resolves a list of artist/top-song or album tracks while preserving input order. Results for
+     * tracks that cannot be matched are null so the caller can choose the clicked start track.
+     */
+    suspend fun resolveArtistTracks(
+        artistName: String,
+        titles: List<String>
+    ): List<TrackEntity?> = coroutineScope {
+        if (titles.isEmpty()) {
+            return@coroutineScope emptyList()
+        }
+        val semaphore = Semaphore(MAX_QUEUE_RESOLVE_PARALLEL)
+        titles.map { title ->
+            async {
+                semaphore.withPermit {
+                    try {
+                        resolveArtistTrack(artistName, title)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Queue track resolution failed (${error.javaClass.simpleName})")
+                        null
+                    }
+                }
+            }
+        }.awaitAll()
     }
 
     suspend fun parse(raw: String): CommandParseOutcome {
@@ -2719,6 +2752,7 @@ class CommandEngine(
         const val MAX_CRUD_TRACKS = 50
         const val MAX_ALBUMS_PER_DOWNLOAD = 8
         const val MAX_ALBUM_TRACKS = 120
+        const val MAX_QUEUE_RESOLVE_PARALLEL = 3
         const val MAX_RADIO_TRACKS = 25
         const val DEFAULT_ARTIST_TOP_COUNT = 20
         const val LIBRARY_MATCH_THRESHOLD = 0.55

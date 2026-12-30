@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -255,6 +256,7 @@ fun MusicApp(
     var playerArtistLoading by remember { mutableStateOf(false) }
     var playerArtistRequest by remember { mutableIntStateOf(0) }
     var albumPageSource by remember { mutableStateOf<AlbumPageSource?>(null) }
+    var onlineQueueJob by remember { mutableStateOf<Job?>(null) }
 
     fun clearOnlineArtist() {
         playerArtistName = null
@@ -278,22 +280,39 @@ fun MusicApp(
         playerArtistName = artist
     }
 
-    fun playOnlineSong(artistName: String, title: String) {
-        scope.launch {
-            val track = try {
-                MusicGraph.commands.resolveArtistTrack(artistName, title)
+    fun playOnlineTracks(artistName: String, titles: List<String>, startIndex: Int) {
+        if (titles.isEmpty() || startIndex !in titles.indices) {
+            return
+        }
+        onlineQueueJob?.cancel()
+        onlineQueueJob = scope.launch {
+            val resolved = try {
+                MusicGraph.commands.resolveArtistTracks(artistName, titles)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                null
+                emptyList()
             }
-            if (track != null) {
-                viewModel.playTracks(context, listOf(track), 0)
-            } else {
+            val queue = ArrayList<TrackEntity>()
+            var queueStart = -1
+            resolved.forEachIndexed { index, track ->
+                if (track != null) {
+                    if (index == startIndex) {
+                        queueStart = queue.size
+                    }
+                    queue.add(track)
+                }
+            }
+            if (queue.isEmpty() || queueStart < 0) {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.pm_artist_song_unavailable, title)
+                    context.getString(
+                        R.string.pm_artist_song_unavailable,
+                        titles.getOrElse(startIndex) { "" }
+                    )
                 )
+                return@launch
             }
+            viewModel.playTracks(context, queue, queueStart)
         }
     }
 
@@ -735,8 +754,8 @@ fun MusicApp(
                                 onPlayLocalTrack = { tracks, index ->
                                     viewModel.playTracks(context, tracks, index)
                                 },
-                                onPlayOnlineTrack = { artist, title ->
-                                    playOnlineSong(artist, title)
+                                onPlayOnlineTracks = { titles, index, artist ->
+                                    playOnlineTracks(artist, titles, index)
                                 }
                             )
                         }
@@ -747,8 +766,12 @@ fun MusicApp(
                                 profile = playerArtistProfile,
                                 loading = playerArtistLoading,
                                 onBack = { clearOnlineArtist() },
-                                onPlaySong = { song ->
-                                    playOnlineSong(playerArtistName.orEmpty(), song.title)
+                                onPlaySongs = { songs, index ->
+                                    playOnlineTracks(
+                                        playerArtistName.orEmpty(),
+                                        songs.map { it.title },
+                                        index
+                                    )
                                 },
                                 onOpenAlbum = { album ->
                                     albumPageSource = AlbumPageSource.Online(album)

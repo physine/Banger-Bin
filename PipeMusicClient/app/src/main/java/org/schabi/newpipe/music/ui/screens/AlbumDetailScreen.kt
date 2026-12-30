@@ -70,7 +70,7 @@ fun AlbumDetailScreen(
     player: PlayerUiState,
     onBack: () -> Unit,
     onPlayLocalTrack: (List<TrackEntity>, Int) -> Unit,
-    onPlayOnlineTrack: (artist: String, title: String) -> Unit
+    onPlayOnlineTracks: (titles: List<String>, startIndex: Int, artist: String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val initialTitle = when (source) {
@@ -284,7 +284,11 @@ fun AlbumDetailScreen(
                                             val albumArtist = artist.ifBlank {
                                                 (source as AlbumPageSource.Online).album.artist
                                             }
-                                            onPlayOnlineTrack(albumArtist, row.title)
+                                            onPlayOnlineTracks(
+                                                rows.map { it.title },
+                                                index,
+                                                albumArtist
+                                            )
                                         }
                                     }
                                     .padding(vertical = 7.dp),

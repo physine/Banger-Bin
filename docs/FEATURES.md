@@ -104,11 +104,15 @@ GitHub sync, supported services, open source licences and version information.
   one; it follows the finger with a subtle scale/tilt, then slides out or springs back.
 - Tapping the artist in the full player opens either the existing local **Artist** page (library
   albums/songs) or an online artist page with albums and top songs from the Deezer catalog. Online
-  top songs resolve through the same local-first search and playback pipeline when tapped. If the
-  online lookup fails or returns no releases, the local artist page is used when available.
+  top songs resolve through the same local-first search and playback pipeline when tapped. Tapping
+  a top song resolves the whole top-songs list and starts the queue at the tapped song, so the
+  following songs play in order instead of the clicked track looping by itself. If the online
+  lookup fails or returns no releases, the local artist page is used when available.
   Tapping an album card on the online artist page or the local artist page opens an **Album** page
   with the cover, artist, year, track count and track list; tapping a track plays it (local tracks
-  directly, online tracks through the normal search pipeline). Back returns to the artist page.
+  directly, online tracks through the normal search pipeline). Online album tracks are also queued
+  in album order from the tapped track, so the next track continues instead of repeating one song.
+  Back returns to the artist page.
 - **App volume** is a persisted ExoPlayer gain from 0–100%, independent of the device's system
   media volume, so quiet listening is possible even when Android's minimum media volume is too
   loud. It applies immediately during playback, survives service restarts, and is also controlled

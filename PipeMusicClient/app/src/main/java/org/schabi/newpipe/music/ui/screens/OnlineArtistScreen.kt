@@ -53,7 +53,7 @@ fun OnlineArtistScreen(
     profile: ArtistCatalogProfile?,
     loading: Boolean,
     onBack: () -> Unit,
-    onPlaySong: (CommandArtistTrack) -> Unit,
+    onPlaySongs: (List<CommandArtistTrack>, Int) -> Unit,
     onOpenAlbum: (CommandAlbum) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -214,11 +214,11 @@ fun OnlineArtistScreen(
                         itemsIndexed(
                             profile.topTracks,
                             key = { index, track -> "$index|${track.title}|${track.artist}" }
-                        ) { _, track ->
+                        ) { index, track ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPlaySong(track) }
+                                    .clickable { onPlaySongs(profile.topTracks, index) }
                                     .padding(vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
