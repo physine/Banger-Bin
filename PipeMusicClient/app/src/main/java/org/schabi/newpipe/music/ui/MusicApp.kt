@@ -58,7 +58,6 @@ import org.schabi.newpipe.music.data.db.DOWNLOADING
 import org.schabi.newpipe.music.data.db.TRACK_TYPE_STREAM
 import org.schabi.newpipe.music.data.db.TrackEntity
 import org.schabi.newpipe.music.commands.ArtistCatalogProfile
-import org.schabi.newpipe.music.commands.CommandArtistTrack
 import org.schabi.newpipe.music.commands.CommandLibraryFilter
 import org.schabi.newpipe.music.discovery.DiscoveryOwnership
 import org.schabi.newpipe.music.download.DownloadRuleKeys
@@ -82,6 +81,8 @@ import org.schabi.newpipe.music.ui.components.QueueSheet
 import org.schabi.newpipe.music.ui.components.SleepTimerSheet
 import org.schabi.newpipe.music.ui.components.UpdateDialog
 import org.schabi.newpipe.music.ui.components.TrackActionsSheet
+import org.schabi.newpipe.music.ui.screens.AlbumDetailScreen
+import org.schabi.newpipe.music.ui.screens.AlbumPageSource
 import org.schabi.newpipe.music.ui.screens.ArtistDetailScreen
 import org.schabi.newpipe.music.ui.screens.DownloadSettingsScreen
 import org.schabi.newpipe.music.ui.screens.FavoritesScreen
@@ -253,11 +254,13 @@ fun MusicApp(
     var playerArtistProfile by remember { mutableStateOf<ArtistCatalogProfile?>(null) }
     var playerArtistLoading by remember { mutableStateOf(false) }
     var playerArtistRequest by remember { mutableIntStateOf(0) }
+    var albumPageSource by remember { mutableStateOf<AlbumPageSource?>(null) }
 
     fun clearOnlineArtist() {
         playerArtistName = null
         playerArtistProfile = null
         playerArtistLoading = false
+        albumPageSource = null
     }
 
     fun openArtistFromPlayer() {
@@ -268,16 +271,17 @@ fun MusicApp(
         }
         showPlayer = false
         artistDetailId = null
+        albumPageSource = null
         playerArtistProfile = null
         playerArtistLoading = true
         playerArtistRequest++
         playerArtistName = artist
     }
 
-    fun playOnlineArtistSong(artistName: String, song: CommandArtistTrack) {
+    fun playOnlineSong(artistName: String, title: String) {
         scope.launch {
             val track = try {
-                MusicGraph.commands.resolveArtistTrack(artistName, song.title)
+                MusicGraph.commands.resolveArtistTrack(artistName, title)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -287,7 +291,7 @@ fun MusicApp(
                 viewModel.playTracks(context, listOf(track), 0)
             } else {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.pm_artist_song_unavailable, song.title)
+                    context.getString(R.string.pm_artist_song_unavailable, title)
                 )
             }
         }
@@ -651,7 +655,12 @@ fun MusicApp(
         // Error remains visible in the player until the user interacts again.
     }
 
-    BackHandler(enabled = !showPlayer && playerArtistName != null) {
+    BackHandler(enabled = !showPlayer && albumPageSource != null) {
+        albumPageSource = null
+    }
+    BackHandler(
+        enabled = !showPlayer && albumPageSource == null && playerArtistName != null
+    ) {
         clearOnlineArtist()
     }
     BackHandler(enabled = showCommandSheet) {
@@ -660,34 +669,36 @@ fun MusicApp(
     }
     BackHandler(enabled = showPlayer) { showPlayer = false }
     BackHandler(
-        enabled = !showPlayer && playerArtistName == null && artistDetailId != null
+        enabled = !showPlayer && albumPageSource == null &&
+            playerArtistName == null && artistDetailId != null
     ) {
         artistDetailId = null
     }
     BackHandler(
-        enabled = !showPlayer && playerArtistName == null &&
-            artistDetailId == null && genreDetailId != null
+        enabled = !showPlayer && albumPageSource == null &&
+            playerArtistName == null && artistDetailId == null && genreDetailId != null
     ) {
         genreDetailId = null
     }
     BackHandler(
-        enabled = !showPlayer && playerArtistName == null &&
-            artistDetailId == null && genreDetailId == null &&
-            detailPlaylistId != null
+        enabled = !showPlayer && albumPageSource == null &&
+            playerArtistName == null && artistDetailId == null &&
+            genreDetailId == null && detailPlaylistId != null
     ) {
         detailPlaylistId = null
     }
     BackHandler(
-        enabled = !showPlayer && playerArtistName == null &&
-            artistDetailId == null && genreDetailId == null &&
-            detailPlaylistId == null && favoritesOpen
+        enabled = !showPlayer && albumPageSource == null &&
+            playerArtistName == null && artistDetailId == null &&
+            genreDetailId == null && detailPlaylistId == null && favoritesOpen
     ) {
         favoritesOpen = false
     }
     BackHandler(
-        enabled = !showPlayer && playerArtistName == null &&
-            artistDetailId == null && genreDetailId == null &&
-            detailPlaylistId == null && !favoritesOpen && tab != 0
+        enabled = !showPlayer && albumPageSource == null &&
+            playerArtistName == null && artistDetailId == null &&
+            genreDetailId == null && detailPlaylistId == null &&
+            !favoritesOpen && tab != 0
     ) {
         tab = 0
     }
@@ -716,6 +727,20 @@ fun MusicApp(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     when {
+                        albumPageSource != null -> {
+                            AlbumDetailScreen(
+                                source = albumPageSource!!,
+                                player = player,
+                                onBack = { albumPageSource = null },
+                                onPlayLocalTrack = { tracks, index ->
+                                    viewModel.playTracks(context, tracks, index)
+                                },
+                                onPlayOnlineTrack = { artist, title ->
+                                    playOnlineSong(artist, title)
+                                }
+                            )
+                        }
+
                         playerArtistName != null -> {
                             OnlineArtistScreen(
                                 artistName = playerArtistName.orEmpty(),
@@ -723,7 +748,10 @@ fun MusicApp(
                                 loading = playerArtistLoading,
                                 onBack = { clearOnlineArtist() },
                                 onPlaySong = { song ->
-                                    playOnlineArtistSong(playerArtistName.orEmpty(), song)
+                                    playOnlineSong(playerArtistName.orEmpty(), song.title)
+                                },
+                                onOpenAlbum = { album ->
+                                    albumPageSource = AlbumPageSource.Online(album)
                                 }
                             )
                         }
@@ -742,7 +770,13 @@ fun MusicApp(
                                     actionTrack = track
                                     actionPlaylistId = null
                                 },
-                                genresByTrack = genresByTrack
+                                genresByTrack = genresByTrack,
+                                onOpenAlbum = { album ->
+                                    albumPageSource = AlbumPageSource.Local(
+                                        album = album,
+                                        artist = artistDetail?.artist?.name.orEmpty()
+                                    )
+                                }
                             )
                         }
 

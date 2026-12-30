@@ -162,6 +162,11 @@
     <string name="pm_artist_no_online_title">No albums or songs found</string>
     <string name="pm_artist_no_online_desc">This artist doesn’t have any catalog releases to show yet.</string>
     <string name="pm_artist_song_unavailable">Couldn’t find “%1$s”.</string>
+    <string name="pm_album_label">Album</string>
+    <string name="pm_album_unavailable_title">Couldn’t load this album</string>
+    <string name="pm_album_unavailable_desc">Check your connection and try again.</string>
+    <string name="pm_album_empty_title">No tracks in this album</string>
+    <string name="pm_album_empty_desc">This release doesn’t have a track list to show yet.</string>
     <string name="pm_genre_no_songs_title">No songs in this genre</string>
     <string name="pm_genre_no_songs_desc">Assign this genre to songs from the ⋮ menu on any song.</string>
     <string name="pm_genres_dialog_title">Genres</string>

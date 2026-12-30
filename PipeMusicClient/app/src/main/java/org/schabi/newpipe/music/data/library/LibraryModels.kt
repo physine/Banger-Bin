@@ -52,6 +52,15 @@ data class ArtistDetail(
     val featuredTracks: List<LibrarySong>
 )
 
+data class AlbumDetail(
+    val albumId: Long,
+    val title: String,
+    val artist: String,
+    val year: Int?,
+    val artworkUri: String?,
+    val tracks: List<LibrarySong>
+)
+
 data class GenreDetail(
     val genre: GenreEntity,
     val tracks: List<LibrarySong>,

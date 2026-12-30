@@ -252,6 +252,25 @@ class LibraryQueryRepository(private val db: MusicDatabase) {
         }?.artistId
     }
 
+    suspend fun albumDetail(albumId: Long): AlbumDetail? {
+        val album = albumDao.getById(albumId) ?: return null
+        val snapshot = snapshot()
+        val artistName = album.artistId
+            ?.let { id -> snapshot.artists.firstOrNull { it.artistId == id }?.name }
+            .orEmpty()
+        val tracks = snapshot.songs()
+            .filter { it.track.albumId == albumId }
+            .sortedWith(comparator(SongSort.TITLE, descending = false))
+        return AlbumDetail(
+            albumId = album.albumId,
+            title = album.title,
+            artist = artistName,
+            year = album.year,
+            artworkUri = album.artworkUri,
+            tracks = tracks
+        )
+    }
+
     suspend fun artistDetail(artistId: Long): ArtistDetail? {
         val snapshot = snapshot()
         val artist = snapshot.artists.firstOrNull { it.artistId == artistId } ?: return null

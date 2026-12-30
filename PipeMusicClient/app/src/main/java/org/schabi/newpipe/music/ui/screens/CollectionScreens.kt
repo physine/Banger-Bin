@@ -76,7 +76,8 @@ fun ArtistDetailScreen(
     onShuffle: (List<TrackEntity>) -> Unit,
     onPlayTrack: (List<TrackEntity>, Int) -> Unit,
     onTrackMore: (TrackEntity) -> Unit,
-    genresByTrack: Map<Long, List<String>> = emptyMap()
+    genresByTrack: Map<Long, List<String>> = emptyMap(),
+    onOpenAlbum: (AlbumSummary) -> Unit = {}
 ) {
     val context = LocalContext.current
     var genreFilter by remember { mutableStateOf<String?>(null) }
@@ -152,7 +153,7 @@ fun ArtistDetailScreen(
                                 modifier = Modifier.padding(top = 10.dp)
                             )
                         }
-                        item { AlbumStrip(detail.albums) }
+                        item { AlbumStrip(detail.albums, onOpenAlbum) }
                     }
                     item {
                         SectionTitle(
@@ -422,11 +423,24 @@ private fun CollectionHeader(
 }
 
 @Composable
-private fun AlbumStrip(albums: List<AlbumSummary>) {
+private fun AlbumStrip(
+    albums: List<AlbumSummary>,
+    onOpenAlbum: ((AlbumSummary) -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(albums, key = { it.albumId }) { album ->
-            Column(modifier = Modifier.width(124.dp)) {
+            Column(
+                modifier = Modifier
+                    .width(124.dp)
+                    .then(
+                        if (onOpenAlbum != null) {
+                            Modifier.clickable { onOpenAlbum(album) }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
                 Artwork(
                     source = album.artworkUri,
                     size = 124.dp,

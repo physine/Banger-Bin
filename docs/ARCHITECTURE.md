@@ -225,7 +225,11 @@ artists not played, liked or text).
   the selected ones. `AlbumCatalog.artistProfile` also supplies the artist page opened from the full
   player (catalog albums/top songs); if the online lookup fails or has no releases, the player falls
   back to the existing local `ArtistDetailScreen` via `LibraryQueryRepository.artistIdByName`.
-  Tapping an online top song resolves it through `CommandEngine.resolveArtistTrack`.
+  Tapping an online top song resolves it through `CommandEngine.resolveArtistTrack`. Album cards
+  on the artist page open `AlbumDetailScreen` with an `AlbumPageSource`: online albums fetch their
+  track list from `AlbumCatalog.albumTracks`, while local albums use the new
+  `LibraryQueryRepository.albumDetail` snapshot; local album tracks play directly from Room and
+  online tracks go through `CommandEngine.resolveArtistTrack`.
 - App volume is a persisted 0–1 preference applied to ExoPlayer's `player.volume` by the service,
   independent of `AudioManager`/system media volume. The service collects the preference flow so
   the full-player slider and voice `volume`/`mute` commands take effect immediately, and restores

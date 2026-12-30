@@ -53,7 +53,8 @@ fun OnlineArtistScreen(
     profile: ArtistCatalogProfile?,
     loading: Boolean,
     onBack: () -> Unit,
-    onPlaySong: (CommandArtistTrack) -> Unit
+    onPlaySong: (CommandArtistTrack) -> Unit,
+    onOpenAlbum: (CommandAlbum) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -168,7 +169,11 @@ fun OnlineArtistScreen(
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(profile.albums, key = { it.id }) { album ->
-                                    Column(modifier = Modifier.width(132.dp)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .width(132.dp)
+                                            .clickable { onOpenAlbum(album) }
+                                    ) {
                                         Artwork(
                                             source = album.artworkUrl,
                                             size = 132.dp,
